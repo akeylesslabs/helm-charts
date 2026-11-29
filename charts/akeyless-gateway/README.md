@@ -150,9 +150,11 @@ modernPam:
   it serves dynamic secrets (databases, Kubernetes, remote desktop producers), `dynamic_secret` too. With `sra_config`
   alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
   list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
-- **Remote desktop targets must offer TLS or NLA.** Modern PAM never negotiates legacy RDP security, because it
-  authenticates no server. A target such as `xrdp` with legacy security only is refused with "Security negotiation
-  failed", so enable TLS on it before you move.
+- **A remote desktop's certificate must chain to an authority in the gateway's certificate store.** Modern PAM asks a
+  desktop for NLA, then for TLS, and checks the certificate it presents against the authorities the gateway holds
+  (`gateway.customCA`), never against the platform's own roots. A desktop with a self-signed certificate, such as a
+  stock `xrdp` or a Windows host that still presents its generated one, is refused with "SSL/TLS connection failed".
+  Give the desktop a certificate issued by your own authority and add that authority to the gateway's store.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
