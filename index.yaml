@@ -7963,6 +7963,21 @@ entries:
   akeyless-secrets-injection:
   - apiVersion: v2
     appVersion: 0.42.0
+    created: "2026-11-29T11:34:52.543922996Z"
+    description: A Helm chart that deploys a mutating admission webhook that configures
+      applications to request env vars from Akeyless Vault Secrets
+    digest: 8a45037d14a2df0fee09c528d234265dd384606fa6790d3818c8669c0c79590c
+    maintainers:
+    - email: support@akeyless.io
+      name: Akeyless
+      url: https://www.akeyless.io
+    name: akeyless-secrets-injection
+    type: application
+    urls:
+    - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-secrets-injection-2.8.1/akeyless-secrets-injection-2.8.1.tgz
+    version: 2.8.1
+  - apiVersion: v2
+    appVersion: 0.42.0
     created: "2026-11-22T14:37:54.606210643Z"
     description: A Helm chart that deploys a mutating admission webhook that configures
       applications to request env vars from Akeyless Vault Secrets
@@ -16000,4 +16015,4 @@ entries:
     urls:
     - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-zero-trust-web-access-1.0.0/akeyless-zero-trust-web-access-1.0.0.tgz
     version: 1.0.0
-generated: "2026-11-25T12:38:07.231078271Z"
+generated: "2026-11-29T11:34:52.545333916Z"
