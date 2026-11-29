@@ -152,9 +152,13 @@ modernPam:
   list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
 - **A remote desktop's certificate must chain to an authority in the gateway's certificate store.** Modern PAM asks a
   desktop for NLA, then for TLS, and checks the certificate it presents against the authorities the gateway holds
-  (`gateway.customCA`), never against the platform's own roots. A desktop with a self-signed certificate, such as a
-  stock `xrdp` or a Windows host that still presents its generated one, is refused with "SSL/TLS connection failed".
-  Give the desktop a certificate issued by your own authority and add that authority to the gateway's store.
+  (the store behind `akeyless gateway update certificate-store`), never against the platform's own roots, and not
+  against `gateway.customCA`, which trusts authorities for the gateway's own outbound calls. A desktop with a
+  self-signed certificate, such as a stock `xrdp` or a Windows host that still presents its generated one, is refused
+  with "SSL/TLS connection failed". Give the desktop a certificate issued by your own authority, then add that
+  authority with `akeyless gateway update certificate-store --name <name> --certificate-path <ca.crt> --gateway-url
+  <gateway configuration URL>`. The store reaches the bastion within seconds, with no restart. It needs
+  `gateway.configUrl` set on the Modern PAM block.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
