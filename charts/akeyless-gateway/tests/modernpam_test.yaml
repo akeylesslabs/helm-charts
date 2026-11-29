@@ -16,6 +16,16 @@ tests:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
           any: true
 
+  - it: renders with no modernPam key at all, as after an upgrade with reuse-values from an earlier chart
+    set:
+      modernPam: null
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
+          any: true
+
   - it: points the gateway at the control and web Services on their default ports
     set:
       modernPam.enabled: true
@@ -27,12 +37,12 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
-            value: http://gw-modern-pam.ns.svc.cluster.local:9900
+            value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9900
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
-            value: http://gw-modern-pam-web.ns.svc.cluster.local:8888
+            value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:8888
 
   - it: follows a changed control and web port
     set:
@@ -47,12 +57,12 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
-            value: http://gw-modern-pam.ns.svc.cluster.local:9901
+            value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9901
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
-            value: http://gw-modern-pam-web.ns.svc.cluster.local:8889
+            value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:8889
 
   - it: gives the gateway no web address when the web gate is off
     set:
@@ -71,7 +81,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
-            value: http://gw-modern-pam.ns.svc.cluster.local:9900
+            value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9900
 
   - it: gives the gateway no web address when the Modern PAM ingress is the web path
     set:

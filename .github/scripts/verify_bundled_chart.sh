@@ -11,10 +11,11 @@ set -euo pipefail
 readonly CHART_DIR="${1:?usage: verify_bundled_chart.sh <gateway chart directory>}"
 readonly CHART_FILE="${CHART_DIR}/Chart.yaml"
 readonly REPOSITORY='oci://ghcr.io/akeylesslabs/modern-pam/charts'
-readonly CHART_NAME='sra'
+readonly CHART_NAME='akeyless-modern-pam'
 readonly OIDC_ISSUER='https://token.actions.githubusercontent.com'
-# The Modern PAM release workflow on a release tag. Update the tag pattern with the re-pin that changes it.
-readonly IDENTITY_REGEXP='^https://github\.com/akeylesslabs/modern-pam/\.github/workflows/release\.yml@refs/tags/sra/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+# The Modern PAM release workflow on a release tag, built the way its release workflow builds it: the workflow
+# pattern, then the tag prefix modern-pam/v, then a semantic version.
+readonly IDENTITY_REGEXP='^https://github\.com/akeylesslabs/modern-pam/\.github/workflows/release\.yml@refs/tags/modern-pam/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 annotation() {
 	sed -n "s/^  $1: *//p" "${CHART_FILE}" | head -1 | tr -d '"'

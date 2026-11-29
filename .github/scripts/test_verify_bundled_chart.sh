@@ -15,7 +15,7 @@ readonly OTHER=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 mkdir -p "${work}/bin" "${work}/chart"
 cat > "${work}/bin/helm" <<STUB
 #!/usr/bin/env bash
-echo "Pulled: ghcr.io/akeylesslabs/modern-pam/charts/sra:\${STUB_PULLED_VERSION:-0.9.1}" >&2
+echo "Pulled: ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pam:\${STUB_PULLED_VERSION:-0.9.1}" >&2
 echo "Digest: \${STUB_DIGEST}" >&2
 STUB
 cat > "${work}/bin/cosign" <<'STUB'
@@ -36,7 +36,7 @@ annotations:
 dependencies:
   - name: redis-ha
     version: 4.35.10
-  - name: sra
+  - name: akeyless-modern-pam
     version: ${dependency_version}
     repository: oci://ghcr.io/akeylesslabs/modern-pam/charts
 YAML

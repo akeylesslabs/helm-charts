@@ -82,7 +82,7 @@ Later upgrades do not change `spec.replicas`, and the HPA stays in control.
 
 ## Modern PAM
 
-Modern PAM is the next generation of the Akeyless remote access bastion, in public beta. It installs beside this
+Modern PAM is the next generation of the Akeyless remote access bastion, in an internal release for testers. It installs beside this
 gateway, from the Modern PAM chart bundled here under the alias `modernPam`. It is off by default.
 
 Install it into a namespace of its own, so you can see exactly what it created and remove it cleanly. The bastion
@@ -90,7 +90,7 @@ needs a Secret that holds its own access key, created first in that namespace:
 
 ```bash
 kubectl create namespace akeyless
-kubectl -n akeyless create secret generic modern-pam-broker --from-literal=accessKey=<the access key>
+kubectl -n akeyless create secret generic akeyless-modern-pam-broker --from-literal=accessKey=<the access key>
 helm install gateway akeyless/akeyless-gateway --namespace akeyless -f values.yaml
 ```
 
@@ -102,7 +102,7 @@ modernPam:
     configUrl: http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway-service-port>     # registration and session reports need it
   broker:
     accessId: p-xxxxxxxxxxxx          # an API key identity of its own, not the gateway's
-    existingSecret: modern-pam-broker # a Secret holding that identity's key under the key accessKey
+    existingSecret: akeyless-modern-pam-broker # a Secret holding that identity's key under the key accessKey
     allowInProcessNonProduction: true # required to run it, and NON-PRODUCTION ONLY: the broker shares the bastion's process, so use it for evaluation
   ssh:
     enabled: true
@@ -127,7 +127,7 @@ modernPam:
 | `ssh.caPublicKey` | The gateway's SSH certificate issuer public key, one line | none |
 | `ssh.knownHosts.entries` | The host key of every target, in `known_hosts` format. A target that is not listed is refused | none |
 | `ssh.knownHosts.existingSecret` | A Secret you manage that holds the same file | none |
-| `ssh.port`, `ssh.externalPort` | The port the SSH gate listens on, and the port clients are told to dial when something in front answers on another | `2222`, the same as `ssh.port` |
+| `ssh.service.port` | The port clients dial on the SSH Service. The container always listens on 2222, and `22` is allowed here | `2222` |
 | `ssh.service.type` | How the SSH Service is published. `ClusterIP` is reachable only inside the cluster | `ClusterIP` |
 | `ssh.service.loadBalancerSourceRanges` | The client addresses a load balancer admits. Empty admits every address | none |
 | `web.enabled`, `web.port` | The browser session gate and its port | `true`, `8888` |
@@ -159,16 +159,16 @@ modernPam:
   two clusters, each with its own gateway.
 - **Moving from the current bastion changes what users connect to.**
   - The SSH Service changes from `ssh-<release>-akeyless-gateway`, a LoadBalancer on port 22 by default, to
-    `<release>-modern-pam-ssh`, a ClusterIP on port 2222. Nothing outside the cluster can connect until you set
+    `<release>-akeyless-modern-pam-ssh`, a ClusterIP on port 2222. Nothing outside the cluster can connect until you set
     `modernPam.ssh.service.type` (and `loadBalancerSourceRanges`), and a new load balancer has a new address.
-  - Clients dial port 2222, because the bastion runs as a non-root process. To keep port 22 for your users, put your own
-    load balancer or proxy in front that answers on 22 and forwards to 2222, and set `modernPam.ssh.externalPort: 22`
-    so clients are told that port.
+  - Clients dial the Service port, 2222 by default. To keep port 22 for your users, set `modernPam.ssh.service.port: 22`,
+    and the Service forwards it to the bastion, which always listens on 2222. A load balancer or proxy of your own in
+    front that answers on 22 is the other way.
   - The current bastion's web volumes carry no keep policy, so turning `sra.enabled` off deletes them, and a rollback
     recreates them empty. Back up what you need from them first.
   - Rolling back recreates the current bastion's SSH Service, again with a new load balancer address.
 - **Settings of the current bastion are accepted under `modernPam`.** `sshConfig.CAPublicKey`, `sshConfig.service.type`,
-  `.externalTrafficPolicy` and `.annotations`, and `env` are mapped to their Modern PAM keys, and everything else under
+  `.port`, `.externalTrafficPolicy` and `.annotations`, and `env` are mapped to their Modern PAM keys, and everything else under
   `sshConfig`, `webConfig` and `customCA` is accepted and not applied. The install notes list which was which. A key
   that was never valid still fails by name.
 - **One replica.** Modern PAM refuses `modernPam.replicaCount` above 1 and says why. `modernPam.podDisruptionBudget` and

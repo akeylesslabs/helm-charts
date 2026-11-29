@@ -77,7 +77,7 @@ tests:
       modernPam.ssh.caPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
     asserts:
       - matchRegexRaw:
-          pattern: Back up secret gw-modern-pam-hostkey
+          pattern: Back up secret gw-akeyless-modern-pam-hostkey
 
   - it: lists each V1 key placed under modernPam and what became of it
     set:
@@ -88,11 +88,14 @@ tests:
       modernPam.broker.allowInProcessNonProduction: true
       modernPam.sshConfig.CAPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
       modernPam.sshConfig.service.type: ClusterIP
+      modernPam.sshConfig.service.port: 22
       modernPam.webConfig.something: 1
     asserts:
       - matchRegexRaw:
           pattern: mapped    modernPam.sshConfig.CAPublicKey -> modernPam.ssh.caPublicKey
       - matchRegexRaw:
           pattern: mapped    modernPam.sshConfig.service.type -> modernPam.ssh.service.type
+      - matchRegexRaw:
+          pattern: mapped    modernPam.sshConfig.service.port -> modernPam.ssh.service.port
       - matchRegexRaw:
           pattern: webConfig. every key under it that is not listed as mapped above is accepted and not applied

@@ -9,14 +9,14 @@ all, so every read of it goes through this helper or through a dict default, nev
 {{/*
 The Modern PAM chart's fullname, which the gateway needs to find its Services. It repeats the
 subchart's rule: the full override if set, else the release name when it already holds the
-name modern-pam, else release-modern-pam. The alias would give a mixed case name.
+name akeyless-modern-pam, else release-akeyless-modern-pam. The alias would give a mixed case name.
 */}}
 {{- define "akeyless-gateway.modernPamFullname" -}}
 {{- $mp := .Values.modernPam | default dict -}}
 {{- if $mp.fullnameOverride -}}
 {{- $mp.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- $name := default "modern-pam" $mp.nameOverride -}}
+{{- $name := default "akeyless-modern-pam" $mp.nameOverride -}}
 {{- if contains $name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -47,7 +47,7 @@ the same console at once.
     value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $control.port | default 9900 }}"
 {{- if and (ne (toString $web.enabled) "false") (not $ingress.enabled) }}
   - name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
-    value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}-web.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $web.port | default 8888 }}"
+    value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $web.port | default 8888 }}"
 {{- end }}
 {{- end -}}
 
@@ -57,10 +57,10 @@ The mapped list repeats the bundled chart's own compat helper, so re-check it ag
 */}}
 {{- define "akeyless-gateway.modernPamLegacyNotes" -}}
 {{- $mp := .Values.modernPam | default dict -}}
-{{- $mapped := dict "sshConfig.CAPublicKey" "ssh.caPublicKey (and the SSH gate is turned on)" "sshConfig.service.type" "ssh.service.type" "sshConfig.service.externalTrafficPolicy" "ssh.service.externalTrafficPolicy" "sshConfig.service.annotations" "ssh.service.annotations" "env" "extraEnv" -}}
+{{- $mapped := dict "sshConfig.CAPublicKey" "ssh.caPublicKey (and the SSH gate is turned on)" "sshConfig.service.type" "ssh.service.type" "sshConfig.service.port" "ssh.service.port" "sshConfig.service.externalTrafficPolicy" "ssh.service.externalTrafficPolicy" "sshConfig.service.annotations" "ssh.service.annotations" "env" "extraEnv" -}}
 {{- $ssh := $mp.sshConfig | default dict -}}
 {{- $svc := $ssh.service | default dict -}}
-{{- $found := dict "sshConfig.CAPublicKey" $ssh.CAPublicKey "sshConfig.service.type" $svc.type "sshConfig.service.externalTrafficPolicy" $svc.externalTrafficPolicy "sshConfig.service.annotations" $svc.annotations "env" $mp.env -}}
+{{- $found := dict "sshConfig.CAPublicKey" $ssh.CAPublicKey "sshConfig.service.type" $svc.type "sshConfig.service.port" $svc.port "sshConfig.service.externalTrafficPolicy" $svc.externalTrafficPolicy "sshConfig.service.annotations" $svc.annotations "env" $mp.env -}}
 {{- range $key := keys $mapped | sortAlpha -}}
 {{- if index $found $key }}
   mapped    modernPam.{{ $key }} -> modernPam.{{ index $mapped $key }}

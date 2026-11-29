@@ -614,10 +614,10 @@ modernPam:
   image:
     ## The bastion image, pinned by digest so the tag cannot move under a release. The digest is the one Docker
     ## Hub serves for the bundled chart's own tag, and it moves together with the chart pin in Chart.yaml.
-    digest: sha256:082c66e69bb3feab476af02274dd1f83b3254f53efdcc3b56d61e509247f0b15
+    digest: sha256:6f021df3679e9ceefa0b0a941a9727e8ca3cc043f4ef0b0cb87bcd59aa12f4d1
   ## The Modern PAM chart is bundled under the alias modernPam, which Helm uses as its chart name, and a mixed case name is not
-  ## a valid Kubernetes name. This is what names its Deployment and Services: <release>-modern-pam.
-  nameOverride: modern-pam
+  ## a valid Kubernetes name. This is what names its Deployment and Services: <release>-akeyless-modern-pam.
+  nameOverride: akeyless-modern-pam
 
 
 ######################################################
