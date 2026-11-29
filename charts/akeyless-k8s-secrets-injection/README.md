@@ -164,6 +164,11 @@ the control plane can reach the webhook Service.
 Copy the bullets for a chart version into the matching GitHub Release notes when
 publishing that chart.
 
+### Chart 2.8.2
+
+- Sets Chart.appVersion to injector `0.42.1` (dependency and CVE fixes). No chart value
+  changes.
+
 ### Chart 2.8.1
 
 - Drops the temporary chart-testing image pin now that injector `0.42.0` is published;
