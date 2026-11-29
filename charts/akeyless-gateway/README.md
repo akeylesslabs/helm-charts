@@ -145,6 +145,14 @@ modernPam:
   (`ssh-keyscan -p <port> <target>`), because a target that is not listed is refused, for browser sessions as well
   as SSH. `modernPam.ssh.caPublicKey` is the gateway's SSH certificate issuer key when SSH is on. The install notes
   repeat all three on screen.
+- **If you restrict what the bastion's identity may do on the gateway,** list its access id under
+  `globalConfig.allowedAccessPermissions` with `sra_config` (it registers and reports through that route) and, when
+  it serves dynamic secrets (databases, Kubernetes, remote desktop producers), `dynamic_secret` too. With `sra_config`
+  alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
+  list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
+- **Remote desktop targets must offer TLS or NLA.** Modern PAM never negotiates legacy RDP security, because it
+  authenticates no server. A target such as `xrdp` with legacy security only is refused with "Security negotiation
+  failed", so enable TLS on it before you move.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
