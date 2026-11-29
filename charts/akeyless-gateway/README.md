@@ -170,7 +170,10 @@ modernPam:
 - **One of `sra.enabled` or `modernPam.enabled`.** A release with both on is refused when it renders. To move a
   release from the current bastion to Modern PAM set `sra.enabled: false` and `modernPam.enabled: true` in the same
   `helm upgrade`, and `helm rollback` returns it to the current bastion. To run both in one estate, use two releases on
-  two clusters, each with its own gateway.
+  two clusters, each with its own gateway. Upgrade with `--reset-then-reuse-values`: a plain `--reuse-values` from a
+  release made with an older chart fails on keys this chart added since. Copy the current bastion's
+  `sra.sshConfig.CAPublicKey` to `modernPam.ssh.caPublicKey`, which Modern PAM requires, and set the broker's
+  `accessId` and `existingSecret`. After a rollback the release's manifest is identical to the revision it returned to.
 - **Moving from the current bastion changes what users connect to.**
   - The SSH Service changes from `ssh-<release>-akeyless-gateway`, a LoadBalancer on port 22 by default, to
     `<release>-akeyless-modern-pam-ssh`, a ClusterIP on port 2222. Nothing outside the cluster can connect until you set
@@ -178,8 +181,10 @@ modernPam:
   - Clients dial the Service port, 2222 by default. To keep port 22 for your users, set `modernPam.ssh.service.port: 22`,
     and the Service forwards it to the bastion, which always listens on 2222. A load balancer or proxy of your own in
     front that answers on 22 is the other way.
-  - The current bastion's web volumes carry no keep policy, so turning `sra.enabled` off deletes them, and a rollback
-    recreates them empty. Back up what you need from them first.
+  - The current bastion's web volumes carry no keep policy by default, so turning `sra.enabled` off deletes them, and a
+    rollback recreates them empty. Back up what you need from them first, or keep a volume by setting
+    `helm.sh/resource-policy: keep` under its `annotations` in `sra.webConfig.persistence.volumes` before you move.
+    A kept claim stays after the move and after an uninstall, so delete it by hand when you no longer need it.
   - Rolling back recreates the current bastion's SSH Service, again with a new load balancer address.
 - **Settings of the current bastion are accepted under `modernPam`.** `sshConfig.CAPublicKey`, `sshConfig.service.type`,
   `.port`, `.externalTrafficPolicy` and `.annotations`, and `env` are mapped to their Modern PAM keys, and everything else under
