@@ -150,15 +150,16 @@ modernPam:
   it serves dynamic secrets (databases, Kubernetes, remote desktop producers), `dynamic_secret` too. With `sra_config`
   alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
   list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
-- **A remote desktop's certificate must chain to an authority in the gateway's certificate store.** Modern PAM asks a
-  desktop for NLA, then for TLS, and checks the certificate it presents against the authorities the gateway holds
-  (the store behind `akeyless gateway update certificate-store`), never against the platform's own roots, and not
-  against `gateway.customCA`, which trusts authorities for the gateway's own outbound calls. A desktop with a
-  self-signed certificate, such as a stock `xrdp` or a Windows host that still presents its generated one, is refused
-  with "SSL/TLS connection failed". Give the desktop a certificate issued by your own authority, then add that
+- **How Modern PAM checks a remote desktop's certificate.** It asks the desktop for network level authentication
+  (NLA) first. A host that requires NLA is accepted even when its certificate does not validate, such as a Windows
+  host with its generated certificate, and the session record marks the certificate as unverified. Only when a host
+  refuses NLA does Modern PAM connect with TLS, and then the certificate must chain to an authority in the gateway's
+  certificate store, never the platform's own roots and not `gateway.customCA`, which trusts authorities for the
+  gateway's own outbound calls. A stock `xrdp`, which cannot do NLA, is refused with "SSL/TLS connection failed"
+  until its authority is in the store. Give the desktop a certificate issued by your own authority, then add that
   authority with `akeyless gateway update certificate-store --name <name> --certificate-path <ca.crt> --gateway-url
-  <gateway configuration URL>`. The store reaches the bastion within seconds, with no restart. It needs
-  `gateway.configUrl` set on the Modern PAM block.
+  <gateway configuration URL>`. The store reaches the bastion within seconds, with no restart, and needs
+  `gateway.configUrl` set on the Modern PAM block. A host that offers only the old standard RDP security is refused.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
