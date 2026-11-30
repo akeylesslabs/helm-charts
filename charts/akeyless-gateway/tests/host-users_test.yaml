@@ -59,6 +59,44 @@ tests:
           path: spec.template.spec.hostUsers
           value: false
 
+  - it: gateway securityContext is not rendered by default
+    template: templates/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.securityContext
+
+  - it: gateway securityContext enabled defaults to UID/GID 1001 with OnRootMismatch
+    template: templates/deployment.yaml
+    set:
+      gateway.deployment.securityContext.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1001
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1001
+      - equal:
+          path: spec.template.spec.securityContext.fsGroupChangePolicy
+          value: OnRootMismatch
+
+  - it: gateway securityContext keeps explicit root IDs and can drop fsGroupChangePolicy
+    template: templates/deployment.yaml
+    set:
+      gateway.deployment.securityContext.enabled: true
+      gateway.deployment.securityContext.runAsUser: 0
+      gateway.deployment.securityContext.fsGroup: 0
+      gateway.deployment.securityContext.fsGroupChangePolicy: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 0
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 0
+      - notExists:
+          path: spec.template.spec.securityContext.fsGroupChangePolicy
+
   - it: gateway hostUsers does not leak into the cache pod
     template: templates/akeyless-cache/cache.yaml
     set:

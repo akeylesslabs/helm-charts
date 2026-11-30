@@ -63,6 +63,9 @@ spec:
         {{- else }}
         runAsUser: {{ .Values.gateway.deployment.securityContext.runAsUser }}
         fsGroup: {{ .Values.gateway.deployment.securityContext.fsGroup }}
+        {{- with .Values.gateway.deployment.securityContext.fsGroupChangePolicy }}
+        fsGroupChangePolicy: {{ . }}
+        {{- end }}
         {{- end }}
       {{- end }}
       serviceAccountName: {{ include "akeyless-gateway.getServiceAccountName" . }}

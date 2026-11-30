@@ -318,10 +318,13 @@ gateway:
     #   value: "value"
     #   effect: "NoSchedule"
 
+    ## Pod-level securityContext for the Gateway. Disabled by default (the image runs as UID 1001).
+    ## Enable on OpenShift restricted-v3, which otherwise assigns UID 1000 and the Gateway fails to start.
     securityContext:
       enabled: false
-      fsGroup: 0
-      runAsUser: 0
+      fsGroup: 1001
+      runAsUser: 1001
+      fsGroupChangePolicy: OnRootMismatch
 
     containerSecurityContext: {}
     ## Remove the {} and add any needed values to your SecurityContext
@@ -659,11 +662,6 @@ sra:
       # hostUsers: false
     replicaCount: 1
 
-    # Example for enabling pod-level securityContext for volume permissions:
-#    securityContext:
-#      enabled: true
-#      runAsUser: 1000
-#      fsGroup: 1000
     ## Persistence Volume is used to store RDP recordings when it is configured to save recordings locally
     ## Akeyless requires data persistence to be shared within all pods in the cluster
     ## accessMode: ReadWriteMany
