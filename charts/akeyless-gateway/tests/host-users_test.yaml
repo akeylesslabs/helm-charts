@@ -43,6 +43,7 @@ tests:
     template: templates/akeyless-secure-remote-access/deployment.yaml
     set:
       sra.enabled: true
+      sra.sshConfig.CAPublicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ test"
     asserts:
       - notExists:
           path: spec.template.spec.hostUsers
@@ -51,6 +52,7 @@ tests:
     template: templates/akeyless-secure-remote-access/deployment.yaml
     set:
       sra.enabled: true
+      sra.sshConfig.CAPublicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ test"
       sra.webConfig.deployment.hostUsers: false
     asserts:
       - equal:
