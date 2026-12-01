@@ -37,7 +37,7 @@ helm install gateway akeyless/akeyless-gateway
 
 ## Upgrade Notes
 
-### 3.15.0: Modern PAM behind `modernPam.enabled`
+### 3.16.0: Modern PAM behind `modernPam.enabled`
 
 Nothing changes unless you set `modernPam.enabled: true`, which defaults to `false`. See [Modern PAM](#modern-pam).
 
