@@ -40,6 +40,40 @@ tests:
       - notMatchRegexRaw:
           pattern: ACTION REQUIRED
 
+  - it: names the console path by what is enabled
+    set:
+      modernPam.enabled: true
+      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+      modernPam.broker.accessId: p-yyyyyyyyyyyy
+      modernPam.broker.existingSecret: broker
+    asserts:
+      - matchRegexRaw:
+          pattern: "Web console path: the gateway proxy, never the Modern PAM ingress"
+
+  - it: names the Modern PAM ingress as the console path when it is on
+    set:
+      modernPam.enabled: true
+      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+      modernPam.broker.accessId: p-yyyyyyyyyyyy
+      modernPam.broker.existingSecret: broker
+      modernPam.ingress.enabled: true
+      modernPam.ingress.rules:
+        - hostname: console.example.com
+    asserts:
+      - matchRegexRaw:
+          pattern: "Web console path: the Modern PAM ingress, never the gateway proxy"
+
+  - it: says there is no console path when the web gate is disabled
+    set:
+      modernPam.enabled: true
+      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+      modernPam.broker.accessId: p-yyyyyyyyyyyy
+      modernPam.broker.existingSecret: broker
+      modernPam.web.enabled: false
+    asserts:
+      - matchRegexRaw:
+          pattern: "Web console path: none, the web gate is off"
+
   - it: says every target is refused until its host key is trusted
     set:
       modernPam.enabled: true

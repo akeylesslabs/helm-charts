@@ -6,13 +6,14 @@
 {{- $hostKey := $ssh.hostKey | default dict }}
 {{- $knownHosts := $ssh.knownHosts | default dict }}
 {{- $ingress := $mp.ingress | default dict }}
+{{- $web := $mp.web | default dict }}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   Akeyless Gateway + Modern PAM
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Modern PAM {{ index .Chart.Annotations "modernPamVersion" }} is installed beside this gateway. Helm's APP VERSION column shows the gateway's version, so this is the Modern PAM version.
 Gateway address Modern PAM uses: {{ $gw.url | default "not set, modernPam.gateway.url is required" }}
-Web console path: {{ if $ingress.enabled }}the Modern PAM ingress{{ else }}the gateway proxy{{ end }}, never both.
+Web console path: {{ if eq (toString $web.enabled) "false" }}none, the web gate is off (modernPam.web.enabled is false){{ else if $ingress.enabled }}the Modern PAM ingress, never the gateway proxy{{ else }}the gateway proxy, never the Modern PAM ingress{{ end }}.
 {{- if $broker.allowInProcessNonProduction }}
 
 NOT FOR PRODUCTION
