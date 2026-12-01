@@ -318,6 +318,42 @@ The feature is **opt-in and default-off**. When false, the deployment is unchang
 - **Splunk forwarder / file-based log forwarding:** not supported under a read-only rootfs.
 - **FIPS:** supported. Under a read-only rootfs the image activates FIPS via `OPENSSL_CONF` and selects the FIPS binary without mutating the rootfs.
 
+## User Namespaces (`hostUsers`) - OpenShift
+
+For OpenShift, or any Kubernetes cluster with user namespaces enabled, you can run the pods in their own Linux user namespace. Container UIDs, including root, then map to an unprivileged range on the node.
+
+```yaml
+gateway:
+  deployment:
+    hostUsers: false
+    securityContext:
+      enabled: true      # OpenShift restricted-v3: pins the Gateway to UID/GID 1001 (see below)
+globalConfig:
+  clusterCache:
+    hostUsers: false     # the standalone cache pod; restricted-v3 rejects pods that do not set it
+sra:
+  webConfig:
+    deployment:
+      hostUsers: false   # only relevant when sra.enabled=true
+```
+
+The feature is **opt-in**. When `hostUsers` is unset, the field is not rendered and the manifest is unchanged. A value of `false` is rendered as `hostUsers: false` in the pod spec.
+
+**Gateway UID/GID (`gateway.deployment.securityContext`):** the Gateway image runs as UID 1001. On OpenShift `restricted-v3` assigns UID 1000 to the pod, which cannot write `/home/akeyless` (owned by `1001:0`), so the Gateway fails to start. Set `gateway.deployment.securityContext.enabled: true` to render `runAsUser: 1001`, `fsGroup: 1001` and `fsGroupChangePolicy: OnRootMismatch`. The block is disabled by default, so existing installs are unchanged. SRA Web already runs as UID 1001 and needs no override.
+
+> **Upgrade note:** the defaults of `gateway.deployment.securityContext.runAsUser` and `fsGroup` changed from `0` to `1001`. If you previously set `securityContext.enabled: true` without your own IDs, the Gateway ran as root and now runs as 1001. Set `runAsUser: 0` and `fsGroup: 0` explicitly to keep the previous behavior. Set `fsGroupChangePolicy: ""` to omit that field.
+
+**Requirements and limitations:**
+
+- The cluster needs user-namespace support: the Kubernetes feature, a container runtime that supports it, and a recent kernel.
+- Every volume the pod mounts must support idmap mounts. This includes `sra.webConfig.persistence.volumes`, `gateway.persistence` and `globalConfig.clusterCache.persistence` when enabled. NFS volumes do not support idmap mounts, so a pod with `hostUsers: false` that mounts one does not start. Use a storage class backed by a filesystem with idmap support, such as ext4, xfs, btrfs or tmpfs, or leave `hostUsers` unset.
+- With `hostUsers: false`, the pod cannot use `hostNetwork`, `hostPID` or `hostIPC`.
+- The SRA SSH bastion (`sra.sshConfig`) is not covered. It needs root, extra capabilities and mounts for its chroot sessions.
+- **Cache:** the `restricted-v3` SCC rejects any pod that does not set `hostUsers: false`, so set `globalConfig.clusterCache.hostUsers: false` as well when the standalone cache is enabled (the default).
+- **Redis HA (`cacheHA.enabled=true`):** the `redis-ha` subchart has no `hostUsers` option, so this chart cannot set it on those pods. They are not admitted by `restricted-v3`. On OpenShift the subchart removes its default `runAsUser`/`fsGroup`, so those pods are expected to run under `restricted-v2`. Verify this on your cluster.
+- On OpenShift, you can pin the SCC with the pod annotation `openshift.io/required-scc: restricted-v3`. The chart does not set it. Add it yourself through `gateway.deployment.pod.annotations` (Gateway), `globalConfig.clusterCache.pod.annotations` (cache) or `sra.webConfig.deployment.annotations` (SRA Web).
+- To verify, check that `/proc/self/uid_map` in the container shows a non-identity mapping.
+
 ## Argo CD Instructions
 When deploying the Akeyless Gateway with Argo CD, follow these instructions:
 ```yaml
