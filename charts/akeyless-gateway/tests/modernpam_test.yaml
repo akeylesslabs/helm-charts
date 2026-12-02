@@ -197,6 +197,17 @@ tests:
           errorPattern: potential secret 'MY_PASSWORD' in modernPam.extraEnv
         template: templates/deployment.yaml
 
+  - it: refuses a plaintext secret in the Modern PAM env under the strict policy while Modern PAM is off
+    set:
+      strictSecurityPolicy.enabled: true
+      modernPam.extraEnv:
+        - name: MY_PASSWORD
+          value: not-a-secret-store
+    asserts:
+      - failedTemplate:
+          errorPattern: potential secret 'MY_PASSWORD' in modernPam.extraEnv
+        template: templates/deployment.yaml
+
   - it: refuses a plaintext secret under modernPam.env, which the bundled chart maps to extraEnv
     set:
       strictSecurityPolicy.enabled: true

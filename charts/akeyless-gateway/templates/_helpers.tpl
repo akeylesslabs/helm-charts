@@ -901,10 +901,11 @@ Usage: {{ include "akeyless-gateway.validateNoPlaintextSecrets" . }}
       {{- fail (printf "strictSecurityPolicy.enabled: detected potential secret '%s' in sra.env. Use secretKeyRef or existingSecret instead" .name) }}
     {{- end }}
   {{- end }}
-  {{- if (.Values.modernPam | default dict).enabled }}
+  {{- with .Values.modernPam }}
+  {{- $mp := . }}
   {{- /* The bundled chart still maps env to extraEnv, so a value under env reaches the pod and is scanned too. */}}
   {{- range $list := list "extraEnv" "env" }}
-  {{- range (index $.Values.modernPam $list | default list) }}
+  {{- range (index $mp $list | default list) }}
     {{- if and (regexMatch $sensitivePattern .name) (not .valueFrom) (not (has .name $allowPlaintextEnvNames)) }}
       {{- fail (printf "strictSecurityPolicy.enabled: detected potential secret '%s' in modernPam.%s. Use secretKeyRef or existingSecret instead" .name $list) }}
     {{- end }}

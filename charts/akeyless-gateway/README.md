@@ -154,6 +154,8 @@ modernPam:
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
+  Turn it on with `--reset-then-reuse-values`. A plain `--reuse-values` drops this chart's `modernPam.nameOverride`, so
+  the objects are named `<release>-modernPam`, which the API server refuses.
 - **One of `sra.enabled` or `modernPam.enabled`.** A release with both on is refused when it renders. To move a
   release from the current bastion to Modern PAM set `sra.enabled: false` and `modernPam.enabled: true` in the same
   `helm upgrade`, and `helm rollback` returns it to the current bastion. To run both in one estate, use two releases on
