@@ -128,6 +128,20 @@ tests:
       - failedTemplate:
           errorPattern: potential secret 'MY_PASSWORD' in modernPam.extraEnv
 
+  - it: refuses a plaintext secret under modernPam.env, which the bundled chart maps to extraEnv
+    set:
+      strictSecurityPolicy.enabled: true
+      modernPam.enabled: true
+      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+      modernPam.broker.accessId: p-yyyyyyyyyyyy
+      modernPam.broker.existingSecret: broker
+      modernPam.env:
+        - name: MY_PASSWORD
+          value: not-a-secret-store
+    asserts:
+      - failedTemplate:
+          errorPattern: potential secret 'MY_PASSWORD' in modernPam[.](env|extraEnv)
+
   - it: allows a secret reference in the Modern PAM env under the strict policy
     set:
       strictSecurityPolicy.enabled: true

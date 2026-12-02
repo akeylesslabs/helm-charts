@@ -182,10 +182,6 @@ modernPam:
     `helm.sh/resource-policy: keep` under its `annotations` in `sra.webConfig.persistence.volumes` before you move.
     A kept claim stays after the move and after an uninstall, so delete it by hand when you no longer need it.
   - Rolling back recreates the current bastion's SSH Service, again with a new load balancer address.
-- **Settings of the current bastion are accepted under `modernPam`.** `sshConfig.CAPublicKey`, `sshConfig.service.type`,
-  `.port`, `.externalTrafficPolicy` and `.annotations`, and `env` are mapped to their Modern PAM keys, and everything else under
-  `sshConfig`, `webConfig` and `customCA` is accepted and not applied. The install notes list which was which. A key
-  that was never valid still fails by name.
 - **One replica.** Modern PAM refuses `modernPam.replicaCount` above 1 and says why. `modernPam.podDisruptionBudget` and
   `modernPam.ssh.service.sessionAffinity` are offered, off by default. The placement values (`nodeSelector`,
   `tolerations`, `affinity`, `topologySpreadConstraints`) pass through under `modernPam`.

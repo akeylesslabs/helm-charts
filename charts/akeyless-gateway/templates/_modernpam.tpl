@@ -31,25 +31,3 @@ the same console at once.
     value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $mp.web.port }}"
 {{- end }}
 {{- end -}}
-
-{{/*
-Keys of the current bastion placed under modernPam and what Modern PAM did with each, one line per key found.
-The mapped list repeats the bundled chart's own compat helper, so re-check it against that chart on every re-pin.
-*/}}
-{{- define "akeyless-gateway.modernPamLegacyNotes" -}}
-{{- $mp := .Values.modernPam | default dict -}}
-{{- $mapped := dict "sshConfig.CAPublicKey" "ssh.caPublicKey (and the SSH gate is turned on)" "sshConfig.service.type" "ssh.service.type" "sshConfig.service.port" "ssh.service.port" "sshConfig.service.externalTrafficPolicy" "ssh.service.externalTrafficPolicy" "sshConfig.service.annotations" "ssh.service.annotations" "env" "extraEnv" -}}
-{{- $ssh := $mp.sshConfig | default dict -}}
-{{- $svc := $ssh.service | default dict -}}
-{{- $found := dict "sshConfig.CAPublicKey" $ssh.CAPublicKey "sshConfig.service.type" $svc.type "sshConfig.service.port" $svc.port "sshConfig.service.externalTrafficPolicy" $svc.externalTrafficPolicy "sshConfig.service.annotations" $svc.annotations "env" $mp.env -}}
-{{- range $key := keys $mapped | sortAlpha -}}
-{{- if index $found $key }}
-  mapped    modernPam.{{ $key }} -> modernPam.{{ index $mapped $key }}
-{{- end -}}
-{{- end -}}
-{{- range $top := list "sshConfig" "webConfig" "customCA" -}}
-{{- if index $mp $top }}
-  {{ $top }}: every key under it that is not listed as mapped above is accepted and not applied by Modern PAM
-{{- end -}}
-{{- end -}}
-{{- end -}}

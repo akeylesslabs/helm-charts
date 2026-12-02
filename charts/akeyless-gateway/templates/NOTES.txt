@@ -38,13 +38,6 @@ Back up secret {{ include "akeyless-gateway.modernPamFullname" . }}-hostkey - it
   that has connected will refuse to reconnect until they clear the old key from
   their known_hosts.
 {{- end }}
-{{- $legacy := include "akeyless-gateway.modernPamLegacyNotes" . | trim }}
-{{- if $legacy }}
-
-Settings for the current bastion found under modernPam:
-  {{ $legacy }}
-Move them to the Modern PAM keys. The chart README lists them.
-{{- end }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 {{- else if eq .Values.sra.enabled true }}

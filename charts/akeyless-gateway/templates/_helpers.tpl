@@ -902,6 +902,7 @@ Usage: {{ include "akeyless-gateway.validateNoPlaintextSecrets" . }}
     {{- end }}
   {{- end }}
   {{- if (.Values.modernPam | default dict).enabled }}
+  {{- /* The bundled chart still maps env to extraEnv, so a value under env reaches the pod and is scanned too. */}}
   {{- range $list := list "extraEnv" "env" }}
   {{- range (index $.Values.modernPam $list | default list) }}
     {{- if and (regexMatch $sensitivePattern .name) (not .valueFrom) (not (has .name $allowPlaintextEnvNames)) }}
