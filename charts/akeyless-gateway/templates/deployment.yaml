@@ -6,6 +6,9 @@
 {{- if and .Values.sra.enabled $modernPamOn }}
   {{- fail "sra.enabled and modernPam.enabled are both true. A release runs the current bastion or Modern PAM, never both. To move a cluster from the current bastion to Modern PAM set sra.enabled to false and modernPam.enabled to true in the same upgrade. To run both in one estate, use two releases on two clusters." }}
 {{- end }}
+{{- if and $modernPamOn (not (or .Values.modernPam.nameOverride .Values.modernPam.fullnameOverride)) }}
+  {{- fail "modernPam.enabled is true but modernPam.nameOverride is not set, as after a plain helm upgrade --reuse-values from a chart before 3.16.0. The bundled chart would then name its objects <release>-modernPam, which Kubernetes refuses. Upgrade with --reset-then-reuse-values, or set modernPam.nameOverride=akeyless-modern-pam." }}
+{{- end }}
 apiVersion: apps/v1
 kind: {{ include "deployment.type" $ }}
 metadata:
