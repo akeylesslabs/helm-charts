@@ -15,7 +15,6 @@ appVersion: 5.8.0_3.7.1
 annotations:
   gatewayVersion: 5.8.0
   sraVersion: 3.7.1
-  modernPamChartDigest: sha256:6b661c5b722e40ea2ce7ebbf2ab5a4ddb53d7616d1e46ec4cce64a1c14f161e5
 dependencies:
   - name: redis-ha
     version: 4.35.10
@@ -24,6 +23,6 @@ dependencies:
     alias: cacheHA
   - name: akeyless-modern-pam
     version: 0.10.0
-    repository: oci://ghcr.io/akeylesslabs/modern-pam/charts
+    repository: ""
     condition: modernPam.enabled
     alias: modernPam

@@ -163,11 +163,6 @@ modernPam:
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
-- **Building the chart from the GitHub source needs access to the bundled chart.** `helm dependency build` fetches every
-  dependency the chart declares, the Modern PAM one included, even with `modernPam.enabled: false`. It lives in a
-  private package, so a build from this repository's source, for example an Argo CD or Flux git source or a vendored
-  copy, fails without a registry login that can read it. Install the released chart from the Helm repository instead,
-  because the packaged chart already contains Modern PAM and needs no login.
 - **One of `sra.enabled` or `modernPam.enabled`.** A release with both on is refused when it renders. To move a
   release from the current bastion to Modern PAM set `sra.enabled: false` and `modernPam.enabled: true` in the same
   `helm upgrade`, and `helm rollback` returns it to the current bastion. To run both in one estate, use two releases on

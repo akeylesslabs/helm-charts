@@ -1,0 +1,22 @@
+annotations:
+  akeyless.io/consumable-as: subchart
+apiVersion: v2
+appVersion: 0.10.0
+description: Akeyless Modern PAM brokers SSH, database, web and remote-desktop sessions
+home: https://www.akeyless.io
+icon: https://akeyless-908832575.imgix.net/wp-content/uploads/2024/03/akeyless-2024.png?auto=format%2Ccompress&fm=webp&ixlib=php-3.3.0
+keywords:
+- akeyless
+- modern-pam
+- secure-remote-access
+- pam
+kubeVersion: '>=1.25.0-0'
+maintainers:
+- email: support@akeyless.io
+  name: Akeyless
+  url: https://www.akeyless.io
+name: akeyless-modern-pam
+sources:
+- https://github.com/akeylesslabs/modern-pam
+type: application
+version: 0.10.0
