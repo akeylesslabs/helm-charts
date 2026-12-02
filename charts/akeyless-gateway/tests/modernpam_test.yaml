@@ -1,20 +1,29 @@
-suite: akeyless-gateway Modern PAM wiring
+suite: akeyless-gateway Modern PAM
 templates:
   - templates/deployment.yaml
+  - templates/NOTES.txt
+  - charts/modernPam/templates/service.yaml
 release:
   name: gw
   namespace: ns
 set:
   globalConfig.gatewayAuth.gatewayAccessId: p-xxxxxxxxxxxx
   globalConfig.gatewayAuth.gatewayAccessType: azure_ad
+  modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+  modernPam.broker.accessId: p-yyyyyyyyyyyy
+  modernPam.broker.existingSecret: broker
 tests:
-  - it: is off by default and gives the gateway no Modern PAM address
+  - it: is off by default, gives the gateway no Modern PAM address and says nothing about it
     asserts:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
           any: true
+        template: templates/deployment.yaml
+      - notMatchRegexRaw:
+          pattern: Modern PAM
+        template: templates/NOTES.txt
 
   - it: renders with no modernPam key at all, as after an upgrade with reuse-values from an earlier chart
     set:
@@ -25,6 +34,10 @@ tests:
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
           any: true
+        template: templates/deployment.yaml
+      - notMatchRegexRaw:
+          pattern: Modern PAM
+        template: templates/NOTES.txt
 
   - it: renders with no modernPam key under the strict policy
     set:
@@ -32,6 +45,7 @@ tests:
       strictSecurityPolicy.enabled: true
     asserts:
       - notFailedTemplate: {}
+        template: templates/deployment.yaml
 
   - it: renders with no modernPam key while the current bastion is on
     set:
@@ -40,31 +54,38 @@ tests:
       sra.sshConfig.CAPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
     asserts:
       - notFailedTemplate: {}
+        template: templates/deployment.yaml
+
+  - it: refuses the current bastion and Modern PAM in one release
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
+      modernPam.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: sra.enabled and modernPam.enabled are both true
+        template: templates/deployment.yaml
 
   - it: points the gateway at the control and web Services on their default ports
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
             value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9900
+        template: templates/deployment.yaml
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
             value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:8888
+        template: templates/deployment.yaml
 
   - it: follows a changed control and web port
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.control.port: 9901
       modernPam.web.port: 8889
     asserts:
@@ -73,18 +94,17 @@ tests:
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
             value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9901
+        template: templates/deployment.yaml
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
             value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:8889
+        template: templates/deployment.yaml
 
   - it: gives the gateway no web address when the web gate is off
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.web.enabled: false
     asserts:
       - notContains:
@@ -92,18 +112,17 @@ tests:
           content:
             name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
           any: true
+        template: templates/deployment.yaml
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
             value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9900
+        template: templates/deployment.yaml
 
   - it: gives the gateway no web address when the Modern PAM ingress is the web path
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.ingress.enabled: true
       modernPam.ingress.rules:
         - hostname: console.example.com
@@ -113,42 +132,87 @@ tests:
           content:
             name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
           any: true
+        template: templates/deployment.yaml
+
+  - it: names the gateway's address after the Service the bundled chart renders
+    set:
+      modernPam.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: gw-akeyless-modern-pam
+        documentIndex: 0
+        template: charts/modernPam/templates/service.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
+            value: http://gw-akeyless-modern-pam.ns.svc.cluster.local:9900
+        template: templates/deployment.yaml
+
+  - it: keeps the address and the Service name together when the release name holds the chart name
+    release:
+      name: akeyless-modern-pam-lab
+    set:
+      modernPam.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: akeyless-modern-pam-lab
+        documentIndex: 0
+        template: charts/modernPam/templates/service.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
+            value: http://akeyless-modern-pam-lab.ns.svc.cluster.local:9900
+        template: templates/deployment.yaml
+
+  - it: keeps the address and the Service name together under a fullnameOverride
+    set:
+      modernPam.enabled: true
+      modernPam.fullnameOverride: pam
+    asserts:
+      - equal:
+          path: metadata.name
+          value: pam
+        documentIndex: 0
+        template: charts/modernPam/templates/service.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
+            value: http://pam.ns.svc.cluster.local:9900
+        template: templates/deployment.yaml
 
   - it: refuses a plaintext secret in the Modern PAM env under the strict policy
     set:
       strictSecurityPolicy.enabled: true
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.extraEnv:
         - name: MY_PASSWORD
           value: not-a-secret-store
     asserts:
       - failedTemplate:
           errorPattern: potential secret 'MY_PASSWORD' in modernPam.extraEnv
+        template: templates/deployment.yaml
 
   - it: refuses a plaintext secret under modernPam.env, which the bundled chart maps to extraEnv
     set:
       strictSecurityPolicy.enabled: true
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.env:
         - name: MY_PASSWORD
           value: not-a-secret-store
     asserts:
       - failedTemplate:
           errorPattern: potential secret 'MY_PASSWORD' in modernPam[.](env|extraEnv)
+        template: templates/deployment.yaml
 
   - it: allows a secret reference in the Modern PAM env under the strict policy
     set:
       strictSecurityPolicy.enabled: true
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.extraEnv:
         - name: MY_PASSWORD
           valueFrom:
@@ -157,15 +221,67 @@ tests:
               key: k
     asserts:
       - notFailedTemplate: {}
+        template: templates/deployment.yaml
 
-  - it: refuses the current bastion and Modern PAM in one release
+  - it: notes say the version and that the pod will not start until the non-production switch is set
     set:
-      sra.enabled: true
-      sra.sshConfig.CAPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
     asserts:
-      - failedTemplate:
-          errorPattern: sra.enabled and modernPam.enabled are both true
+      - matchRegexRaw:
+          pattern: Modern PAM 0\.10\.0 is installed
+        template: templates/NOTES.txt
+      - matchRegexRaw:
+          pattern: will not start until modernPam.broker.allowInProcessNonProduction is true
+        template: templates/NOTES.txt
+
+  - it: notes drop the start warning once the switch is on
+    set:
+      modernPam.enabled: true
+      modernPam.broker.allowInProcessNonProduction: true
+    asserts:
+      - matchRegexRaw:
+          pattern: NOT FOR PRODUCTION
+        template: templates/NOTES.txt
+      - notMatchRegexRaw:
+          pattern: will not start
+        template: templates/NOTES.txt
+
+  - it: notes say every target is refused until its host key is listed
+    set:
+      modernPam.enabled: true
+    asserts:
+      - matchRegexRaw:
+          pattern: Every target is refused until its host key is trusted
+        template: templates/NOTES.txt
+
+  - it: notes drop the host key warning once a host key is listed
+    set:
+      modernPam.enabled: true
+      modernPam.ssh.knownHosts.entries:
+        - "[10.0.0.5]:22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"
+    asserts:
+      - notMatchRegexRaw:
+          pattern: refused until its host key
+        template: templates/NOTES.txt
+
+  - it: notes say host keys are not checked, not refused, when that switch is on
+    set:
+      modernPam.enabled: true
+      modernPam.ssh.knownHosts.allowUnverifiedNonProduction: true
+    asserts:
+      - matchRegexRaw:
+          pattern: Target host keys are not checked
+        template: templates/NOTES.txt
+      - notMatchRegexRaw:
+          pattern: refused until its host key
+        template: templates/NOTES.txt
+
+  - it: notes name the SSH host key secret to back up, the one the bundled chart creates
+    set:
+      modernPam.enabled: true
+      modernPam.ssh.enabled: true
+      modernPam.ssh.caPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
+    asserts:
+      - matchRegexRaw:
+          pattern: Back up secret gw-akeyless-modern-pam-hostkey
+        template: templates/NOTES.txt
