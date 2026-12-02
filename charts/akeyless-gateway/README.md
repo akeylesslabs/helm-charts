@@ -139,27 +139,18 @@ modernPam:
 | `image.digest` | The bastion image, pinned by digest | set by the bundled chart |
 
 - **`<cluster-domain>`** is your cluster's DNS domain, `cluster.local` unless the cluster sets another one.
-- **Three values decide whether anything works.** `modernPam.broker.allowInProcessNonProduction: true` is
-  required, because without it the Modern PAM pod refuses to start, and it accepts that this build is for
-  evaluation and not for production. `modernPam.ssh.knownHosts.entries` must list the host key of every target
-  (`ssh-keyscan -p <port> <target>`), because a target that is not listed is refused, for browser sessions as well
-  as SSH. `modernPam.ssh.caPublicKey` is the gateway's SSH certificate issuer key when SSH is on. The install notes
-  repeat all three on screen.
+- **Three values decide whether anything works.** `modernPam.broker.allowInProcessNonProduction: true` accepts that
+  this build is for evaluation, and without it the pod refuses to start. `modernPam.ssh.knownHosts.entries` lists the
+  host key of every target (`ssh-keyscan -p <port> <target>`), and a target that is not listed is refused, unless
+  `modernPam.ssh.knownHosts.allowUnverifiedNonProduction` turns checking off. `modernPam.ssh.caPublicKey` is the
+  gateway's SSH certificate issuer key when SSH is on.
 - **If you restrict what the bastion's identity may do on the gateway,** list its access id under
   `globalConfig.allowedAccessPermissions` with `sra_config` (it registers and reports through that route) and, when
   it serves dynamic secrets (databases, Kubernetes, remote desktop producers), `dynamic_secret` too. With `sra_config`
   alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
   list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
-- **How Modern PAM checks a remote desktop's certificate.** It asks the desktop for network level authentication
-  (NLA) first. A host that requires NLA is accepted even when its certificate does not validate, such as a Windows
-  host with its generated certificate, and the session record marks the certificate as unverified. Only when a host
-  refuses NLA does Modern PAM connect with TLS, and then the certificate must chain to an authority in the gateway's
-  certificate store, never the platform's own roots and not `gateway.customCA`, which trusts authorities for the
-  gateway's own outbound calls. A stock `xrdp`, which cannot do NLA, is refused with "SSL/TLS connection failed"
-  until its authority is in the store. Give the desktop a certificate issued by your own authority, then add that
-  authority with `akeyless gateway update certificate-store --name <name> --certificate-path <ca.crt> --gateway-url
-  <gateway configuration URL>`. The store reaches the bastion within seconds, with no restart, and needs
-  `gateway.configUrl` set on the Modern PAM block. A host that offers only the old standard RDP security is refused.
+- **Remote desktop certificates** are checked against the gateway's certificate store, which you fill with
+  `akeyless gateway update certificate-store`. That needs `modernPam.gateway.configUrl`.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
@@ -181,17 +172,15 @@ modernPam:
     rollback recreates them empty. Back up what you need from them first, or keep a volume by setting
     `helm.sh/resource-policy: keep` under its `annotations` in `sra.webConfig.persistence.volumes` before you move.
     A kept claim stays after the move and after an uninstall, so delete it by hand when you no longer need it.
+  - Clients see a changed SSH host key once.
   - Rolling back recreates the current bastion's SSH Service, again with a new load balancer address.
-- **One replica.** Modern PAM refuses `modernPam.replicaCount` above 1 and says why. `modernPam.podDisruptionBudget` and
-  `modernPam.ssh.service.sessionAffinity` are offered, off by default. The placement values (`nodeSelector`,
-  `tolerations`, `affinity`, `topologySpreadConstraints`) pass through under `modernPam`.
 - **One web path.** By default the gateway proxies the Modern PAM web console. Turning on `modernPam.ingress.enabled`
   makes the ingress the path and the gateway stops proxying to it, so the two never serve the same console.
-- **The bastion waits for the gateway** before it starts (`modernPam.gateway.wait`, five minutes by default).
-- **The SSH host key** is generated once and kept across upgrades. Clients see a changed host key once when they move
-  from the current bastion.
 - **A gateway release with bastion registration** (5.8.0 and later) lists the Modern PAM bastion for the CLI. Before it,
   name it with `akeyless connect --via-sra <host>:<port>`.
+
+Everything else about Modern PAM itself, such as replicas, host keys, recording and the full list of keys, is in the
+bundled chart's [README](charts/akeyless-modern-pam/README.md). Its keys are written there without the `modernPam.` prefix.
 
 ## Cluster DNS Domain
 
