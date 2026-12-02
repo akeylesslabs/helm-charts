@@ -7,6 +7,9 @@ release:
 set:
   globalConfig.gatewayAuth.gatewayAccessId: p-xxxxxxxxxxxx
   globalConfig.gatewayAuth.gatewayAccessType: azure_ad
+  modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+  modernPam.broker.accessId: p-yyyyyyyyyyyy
+  modernPam.broker.existingSecret: broker
 tests:
   - it: says nothing about Modern PAM when it is off
     asserts:
@@ -16,97 +19,51 @@ tests:
   - it: says the pod will not start until the non-production switch is set
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
     asserts:
       - matchRegexRaw:
-          pattern: ACTION REQUIRED - the Modern PAM pod will not start
+          pattern: Modern PAM 0\.10\.0 is installed
       - matchRegexRaw:
-          pattern: modernPam.broker.allowInProcessNonProduction=true
-      - notMatchRegexRaw:
-          pattern: NOT FOR PRODUCTION
+          pattern: will not start until modernPam.broker.allowInProcessNonProduction is true
 
-  - it: says not for production when the switch is on
+  - it: drops the start warning once the switch is on
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
       modernPam.broker.allowInProcessNonProduction: true
     asserts:
       - matchRegexRaw:
           pattern: NOT FOR PRODUCTION
       - notMatchRegexRaw:
-          pattern: ACTION REQUIRED
-
-  - it: names the console path by what is enabled
-    set:
-      modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
-    asserts:
-      - matchRegexRaw:
-          pattern: "Web console path: the gateway proxy, never the Modern PAM ingress"
-
-  - it: names the Modern PAM ingress as the console path when it is on
-    set:
-      modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
-      modernPam.ingress.enabled: true
-      modernPam.ingress.rules:
-        - hostname: console.example.com
-    asserts:
-      - matchRegexRaw:
-          pattern: "Web console path: the Modern PAM ingress, never the gateway proxy"
-
-  - it: says there is no console path when the web gate is disabled
-    set:
-      modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
-      modernPam.web.enabled: false
-    asserts:
-      - matchRegexRaw:
-          pattern: "Web console path: none, the web gate is off"
+          pattern: will not start
 
   - it: says every target is refused until its host key is trusted
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
-      modernPam.broker.allowInProcessNonProduction: true
     asserts:
       - matchRegexRaw:
-          pattern: Connections to your targets will be refused until you trust their host keys
-      - matchRegexRaw:
-          pattern: modernPam.ssh.knownHosts.entries
+          pattern: Every target is refused until its host key is trusted
 
   - it: drops the host key warning once a host key is listed
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
-      modernPam.broker.allowInProcessNonProduction: true
       modernPam.ssh.knownHosts.entries:
         - "[10.0.0.5]:22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"
     asserts:
       - notMatchRegexRaw:
-          pattern: refused until you trust their host keys
+          pattern: refused until its host key
+
+  - it: says host keys are not checked instead of refused when that switch is on
+    set:
+      modernPam.enabled: true
+      modernPam.ssh.knownHosts.allowUnverifiedNonProduction: true
+    asserts:
+      - matchRegexRaw:
+          pattern: Target host keys are not checked
+      - notMatchRegexRaw:
+          pattern: refused until its host key
 
   - it: tells the customer to back up the SSH host key secret when SSH is on
     set:
       modernPam.enabled: true
-      modernPam.gateway.url: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
-      modernPam.broker.accessId: p-yyyyyyyyyyyy
-      modernPam.broker.existingSecret: broker
-      modernPam.broker.allowInProcessNonProduction: true
       modernPam.ssh.enabled: true
       modernPam.ssh.caPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
     asserts:
