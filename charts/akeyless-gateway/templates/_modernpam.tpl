@@ -1,22 +1,13 @@
 {{/*
-Whether Modern PAM is on. A release upgraded with --reuse-values from an earlier chart has no modernPam key at
-all, so every read of it goes through this helper or through a dict default, never straight from .Values.
-*/}}
-{{- define "akeyless-gateway.modernPamEnabled" -}}
-{{- if (.Values.modernPam | default dict).enabled -}}true{{- end -}}
-{{- end -}}
-
-{{/*
 The Modern PAM chart's fullname, which the gateway needs to find its Services. It repeats the
 subchart's rule: the full override if set, else the release name when it already holds the
 name akeyless-modern-pam, else release-akeyless-modern-pam. The alias would give a mixed case name.
 */}}
 {{- define "akeyless-gateway.modernPamFullname" -}}
-{{- $mp := .Values.modernPam | default dict -}}
-{{- if $mp.fullnameOverride -}}
-{{- $mp.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- if .Values.modernPam.fullnameOverride -}}
+{{- .Values.modernPam.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- $name := default "akeyless-modern-pam" $mp.nameOverride -}}
+{{- $name := default "akeyless-modern-pam" .Values.modernPam.nameOverride -}}
 {{- if contains $name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -32,15 +23,12 @@ the Modern PAM ingress makes the ingress the path and leaves the gateway without
 the same console at once.
 */}}
 {{- define "akeyless-gateway.modernPamGatewayConfig" }}
-{{- $mp := .Values.modernPam | default dict }}
-{{- $control := $mp.control | default dict }}
-{{- $web := $mp.web | default dict }}
-{{- $ingress := $mp.ingress | default dict }}
+{{- $mp := .Values.modernPam }}
   - name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
-    value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $control.port | default 9900 }}"
-{{- if and (ne (toString $web.enabled) "false") (not $ingress.enabled) }}
+    value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $mp.control.port }}"
+{{- if and $mp.web.enabled (not $mp.ingress.enabled) }}
   - name: REMOTE_ACCESS_WEB_SERVICE_INTERNAL_URL
-    value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $web.port | default 8888 }}"
+    value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $mp.web.port }}"
 {{- end }}
 {{- end -}}
 

@@ -26,6 +26,21 @@ tests:
             name: REMOTE_ACCESS_SSH_SERVICE_INTERNAL_URL
           any: true
 
+  - it: renders with no modernPam key under the strict policy
+    set:
+      modernPam: null
+      strictSecurityPolicy.enabled: true
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: renders with no modernPam key while the current bastion is on
+    set:
+      modernPam: null
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample
+    asserts:
+      - notFailedTemplate: {}
+
   - it: points the gateway at the control and web Services on their default ports
     set:
       modernPam.enabled: true
