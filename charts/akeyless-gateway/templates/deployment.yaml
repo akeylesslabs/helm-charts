@@ -2,6 +2,10 @@
 {{- if and .Values.strictSecurityPolicy.enabled .Values.gatewayRootMode }}
   {{- fail "ERROR: Cannot combine strictSecurityPolicy.enabled=true with gatewayRootMode=true. strictSecurityPolicy requires non-root execution, but gatewayRootMode enables root-mode paths. Please set gatewayRootMode=false when using strictSecurityPolicy." }}
 {{- end }}
+{{- $modernPamOn := (.Values.modernPam | default dict).enabled }}
+{{- if and .Values.sra.enabled $modernPamOn }}
+  {{- fail "sra.enabled and modernPam.enabled are both true. A release runs the current bastion or Modern PAM, never both. To move a cluster from the current bastion to Modern PAM set sra.enabled to false and modernPam.enabled to true in the same upgrade. To run both in one estate, use two releases on two clusters." }}
+{{- end }}
 apiVersion: apps/v1
 kind: {{ include "deployment.type" $ }}
 metadata:

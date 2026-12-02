@@ -25,13 +25,6 @@ name akeyless-modern-pam, else release-akeyless-modern-pam. The alias would give
 {{- end -}}
 {{- end -}}
 
-{{/* The current bastion and Modern PAM are two releases, never one. Rendered by modernpam-guard.yaml on every render. */}}
-{{- define "akeyless-gateway.modernPamGuard" -}}
-{{- if and .Values.sra.enabled (include "akeyless-gateway.modernPamEnabled" .) -}}
-{{- fail "sra.enabled and modernPam.enabled are both true. A release runs the current bastion or Modern PAM, never both. To move a cluster from the current bastion to Modern PAM set sra.enabled to false and modernPam.enabled to true in the same upgrade. To run both in one estate, use two releases on two clusters." -}}
-{{- end -}}
-{{- end -}}
-
 {{/*
 Where the gateway reaches the Modern PAM control API and web gate, the counterparts of the current bastion's two internal URLs.
 The web console has one path. By default it is the gateway's proxy, which needs the second URL. Turning on

@@ -136,7 +136,7 @@ modernPam:
 | `replicaCount` | Modern PAM runs one replica, and a larger number is refused with the reason | `1` |
 | `podDisruptionBudget.enabled` | A budget that allows one disruption | `false` |
 | `extraEnv` | Extra environment variables. Settings Modern PAM manages itself are refused here | none |
-| `image.digest` | The bastion image, pinned by digest | set by this chart |
+| `image.digest` | The bastion image, pinned by digest | set by the bundled chart |
 
 - **`<cluster-domain>`** is your cluster's DNS domain, `cluster.local` unless the cluster sets another one.
 - **Three values decide whether anything works.** `modernPam.broker.allowInProcessNonProduction: true` is
