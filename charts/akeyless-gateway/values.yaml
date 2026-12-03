@@ -615,6 +615,15 @@ gateway:
 
 
 ######################################################
+## Modern PAM, the bundled akeyless-modern-pam chart. Off by default, and refused together with sra.enabled.
+## Every other modernPam key belongs to that chart. The README section "Modern PAM" lists them and the required ones.
+modernPam:
+  enabled: false
+  ## The alias would give mixed case object names, so this keeps them <release>-akeyless-modern-pam.
+  nameOverride: akeyless-modern-pam
+
+
+######################################################
 ## Default values for akeyless-secure-remote-access ##
 ######################################################
 

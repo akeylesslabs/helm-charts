@@ -1,0 +1,9 @@
+.DS_Store
+.git/
+.gitignore
+*.tmp
+*.orig
+*.swp
+# The render tests drive the chart from outside it and are not part of the
+# packaged artifact.
+tests/
