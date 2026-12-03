@@ -1,0 +1,174 @@
+suite: akeyless-gateway cluster cache labels
+tests:
+  - it: cache Service carries only the chart labels by default
+    template: templates/akeyless-cache/svc.yaml
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: akeyless-gateway-3.16.0
+            app.kubernetes.io/name: akeyless-gateway
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/version: "5.8.0_3.7.1"
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: akeyless-gateway
+
+  - it: cache Deployment carries only the chart labels by default
+    template: templates/akeyless-cache/cache.yaml
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+            helm.sh/chart: akeyless-gateway-3.16.0
+            app.kubernetes.io/name: akeyless-gateway
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/version: "5.8.0_3.7.1"
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: akeyless-gateway
+
+  - it: cache pod template carries only the selector labels by default
+    template: templates/akeyless-cache/cache.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+
+  - it: service.labels lands on the cache Service only
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: metadata.labels["example.com/app-id"]
+          value: "1234"
+        template: templates/akeyless-cache/svc.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: spec.template.metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+
+  - it: deployment.labels lands on the cache Deployment only
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: metadata.labels["example.com/app-id"]
+          value: "1234"
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: spec.template.metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/svc.yaml
+
+  - it: pod.labels lands on the cache pod template only
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["example.com/app-id"]
+          value: "1234"
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/svc.yaml
+
+  - it: pod.labels leaves the selector and the pod's selector labels intact
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+      - equal:
+          path: spec.template.metadata.labels.name
+          value: RELEASE-NAME-akeyless-gateway-cache-svc
+      - equal:
+          path: spec.template.metadata.labels.component
+          value: cache
+
+  - it: pod.labels and pod.annotations render together
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+      globalConfig.clusterCache.pod.annotations:
+        example.com/note: kept
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["example.com/app-id"]
+          value: "1234"
+      - equal:
+          path: spec.template.metadata.annotations["example.com/note"]
+          value: kept
+
+  - it: several labels render on each object
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        example.com/app-id: "1234"
+        team: platform
+      globalConfig.clusterCache.deployment.labels:
+        example.com/app-id: "1234"
+        team: platform
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+        team: platform
+    asserts:
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: metadata.labels["example.com/app-id"]
+          value: "1234"
+
+  - it: values files written before these keys existed still render
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service: null
+      globalConfig.clusterCache.deployment: null
+      globalConfig.clusterCache.pod: null
+    asserts:
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+
+  - it: cacheHA renders neither cache object
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      cacheHA.enabled: true
+      globalConfig.clusterCache.service.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - hasDocuments:
+          count: 0

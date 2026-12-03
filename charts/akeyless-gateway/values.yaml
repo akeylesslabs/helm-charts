@@ -177,8 +177,17 @@ globalConfig:
       # minAvailable: ""
       # maxUnavailable: ""
 
+    ## Extra labels for the standalone cache Service, Deployment and pod template,
+    ## for example a label an admission policy requires on every workload.
+    service:
+      labels: {}
+
+    deployment:
+      labels: {}
+
     pod:
       annotations: {}
+      labels: {}
 
 cacheHA:
   enabled: false
