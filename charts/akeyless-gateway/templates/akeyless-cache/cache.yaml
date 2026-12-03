@@ -1,4 +1,8 @@
 {{- if and (eq "true" (include "akeyless-gateway.clusterCache.enabled" . )) (not .Values.cacheHA.enabled) }}
+{{- $selectorLabels := include "akeyless-gateway.clusterCache.labels" . | fromYaml }}
+{{- $deploymentLabels := merge (include "akeyless-gateway.labels" . | fromYaml) $selectorLabels }}
+{{- include "akeyless-gateway.clusterCache.refuseOwnedLabels" (dict "object" "deployment" "userLabels" (.Values.globalConfig.clusterCache.deployment).labels "ownedLabels" $deploymentLabels) }}
+{{- include "akeyless-gateway.clusterCache.refuseOwnedLabels" (dict "object" "pod" "userLabels" (.Values.globalConfig.clusterCache.pod).labels "ownedLabels" $selectorLabels) }}
 {{- $deploymentName := printf "%s-cache" (include "akeyless-gateway.fullname" .) }}
 {{- $mountCertPaths := (include "akeyless-gateway.clusterCache.tlsVolumeMountPath" .) -}}
 {{- $tlsCertKeyPath := printf "%s/tls.key" $mountCertPaths }}

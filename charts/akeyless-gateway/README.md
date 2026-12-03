@@ -293,7 +293,17 @@ globalConfig:
 | `globalConfig.clusterCache.deployment.labels` | cache Deployment (`<fullname>-cache`) |
 | `globalConfig.clusterCache.pod.labels` | cache pod template |
 
-The chart's own labels stay on every object. Do not set `name` or `component` in `pod.labels`: the Deployment selector and the cache Service select pods by those two keys. `cacheHA` (Redis HA) does not use these values.
+The chart's own labels stay on every object, and a key the chart already sets on that object is refused at render time:
+
+| Value | Refused keys |
+| --- | --- |
+| `pod.labels` | `name`, `component` (the Deployment selector and the cache Service select pods by them) |
+| `deployment.labels` | `name`, `component` and the chart labels |
+| `service.labels` | the chart labels |
+
+The chart labels are `helm.sh/chart` and `app.kubernetes.io/` `name`, `instance`, `version`, `managed-by` and `part-of`. Any other key, `app.kubernetes.io/component` included, is passed through.
+
+`cacheHA` (Redis HA) does not use these values.
 
 ## Strict Security Policy (Kyverno/PSA Compliance)
 

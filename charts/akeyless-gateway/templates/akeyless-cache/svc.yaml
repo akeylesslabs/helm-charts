@@ -1,4 +1,5 @@
 {{- if and (eq "true" (include "akeyless-gateway.clusterCache.enabled" . )) (not .Values.cacheHA.enabled) }}
+{{- include "akeyless-gateway.clusterCache.refuseOwnedLabels" (dict "object" "service" "userLabels" (.Values.globalConfig.clusterCache.service).labels "ownedLabels" (include "akeyless-gateway.labels" . | fromYaml)) }}
 apiVersion: v1
 kind: Service
 metadata:

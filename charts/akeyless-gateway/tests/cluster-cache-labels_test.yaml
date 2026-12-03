@@ -172,3 +172,165 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: pod.labels refuses the chart-owned key name
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        team: a
+        name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.pod.labels.name is reserved: the chart sets this label on the cluster cache pod"
+
+  - it: pod.labels refuses the chart-owned key component
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        team: a
+        component: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.pod.labels.component is reserved: the chart sets this label on the cluster cache pod"
+
+  - it: deployment.labels refuses the chart-owned key name
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.name is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: deployment.labels refuses the chart-owned key component
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        component: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.component is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: deployment.labels refuses the chart-owned key app.kubernetes.io/name
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.app.kubernetes.io/name is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: deployment.labels refuses the chart-owned key helm.sh/chart
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.helm.sh/chart is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: service.labels refuses the chart-owned key app.kubernetes.io/name
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        team: a
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.service.labels.app.kubernetes.io/name is reserved: the chart sets this label on the cluster cache service"
+
+  - it: service.labels refuses the chart-owned key app.kubernetes.io/managed-by
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        team: a
+        app.kubernetes.io/managed-by: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.service.labels.app.kubernetes.io/managed-by is reserved: the chart sets this label on the cluster cache service"
+
+  - it: service.labels refuses the chart-owned key helm.sh/chart
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        team: a
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.service.labels.helm.sh/chart is reserved: the chart sets this label on the cluster cache service"
+
+  - it: keys that only resemble chart-owned keys pass through on every object
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        component: svc-extra
+        app.kubernetes.io/component: cache
+      globalConfig.clusterCache.deployment.labels:
+        app.kubernetes.io/component: cache
+        Name: x
+      globalConfig.clusterCache.pod.labels:
+        app.kubernetes.io/component: cache-extra
+        component-owner: team-a
+        Name: x
+    asserts:
+      - exists:
+          path: metadata.labels["app.kubernetes.io/component"]
+
+  - it: unowned pod labels render beside the selector and the selector does not move
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        app.kubernetes.io/component: cache-extra
+        component-owner: team-a
+        Name: x
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+            app.kubernetes.io/component: cache-extra
+            component-owner: team-a
+            Name: x
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+
+  - it: service.labels component is not owned on the Service and renders
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        component: svc-extra
+    asserts:
+      - equal:
+          path: metadata.labels.component
+          value: svc-extra
+      - equal:
+          path: spec.selector
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+
+  - it: cacheHA skips the refusal with the rest of both templates
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      cacheHA.enabled: true
+      globalConfig.clusterCache.service.labels:
+        helm.sh/chart: x
+      globalConfig.clusterCache.deployment.labels:
+        component: x
+      globalConfig.clusterCache.pod.labels:
+        component: x
+    asserts:
+      - hasDocuments:
+          count: 0
