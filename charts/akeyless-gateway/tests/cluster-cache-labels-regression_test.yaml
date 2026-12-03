@@ -1,0 +1,105 @@
+suite: akeyless-gateway cluster cache regression, cache objects equal the 3.15.0 render when the label values are unset
+templates:
+  - templates/akeyless-cache/svc.yaml
+  - templates/akeyless-cache/cache.yaml
+chart:
+  version: 0.0.0-regression
+set:
+  globalConfig.gatewayAuth.gatewayAccessId: p-regression
+  globalConfig.gatewayAuth.gatewayAccessType: access_key
+  globalConfig.gatewayAuth.gatewayCredentialsExistingSecret: gw-creds
+tests:
+  - it: defaults
+    asserts:
+      - matchSnapshot: {}
+
+  - it: TLS between the Gateway and the cache
+    set:
+      globalConfig.clusterCache.enableTls: true
+    asserts:
+      - matchSnapshot: {}
+
+  - it: persistence
+    set:
+      globalConfig.clusterCache.persistence.enabled: true
+      globalConfig.clusterCache.persistence.size: 5Gi
+    asserts:
+      - matchSnapshot: {}
+
+  - it: scale out on disconnected mode
+    set:
+      globalConfig.clusterCache.enableScaleOutOnDisconnectedMode: true
+    asserts:
+      - matchSnapshot: {}
+
+  - it: strictSecurityPolicy
+    set:
+      strictSecurityPolicy.enabled: true
+    asserts:
+      - matchSnapshot: {}
+
+  - it: containerSecurityContext and resources
+    set:
+      globalConfig.clusterCache.containerSecurityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+      globalConfig.clusterCache.resources:
+        limits:
+          memory: 1Gi
+        requests:
+          cpu: 100m
+          memory: 128Mi
+    asserts:
+      - matchSnapshot: {}
+
+  - it: hostUsers false
+    set:
+      globalConfig.clusterCache.hostUsers: false
+    asserts:
+      - matchSnapshot: {}
+
+  - it: Deployment and pod annotations
+    set:
+      globalConfig.clusterCache.annotations:
+        example.com/owner: platform
+      globalConfig.clusterCache.pod.annotations:
+        example.com/note: kept
+    asserts:
+      - matchSnapshot: {}
+
+  - it: tolerations shared with the Gateway
+    set:
+      gateway.deployment.tolerations:
+        - key: dedicated
+          operator: Equal
+          value: gateway
+          effect: NoSchedule
+    asserts:
+      - matchSnapshot: {}
+
+  - it: read-only root filesystem
+    set:
+      gateway.deployment.readOnlyRootFilesystem: true
+    asserts:
+      - matchSnapshot: {}
+
+  - it: pdb
+    set:
+      globalConfig.clusterCache.pdb.enabled: true
+      globalConfig.clusterCache.pdb.minAvailable: 1
+    asserts:
+      - matchSnapshot: {}
+
+  - it: cache disabled
+    set:
+      globalConfig.clusterCache.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: cacheHA
+    set:
+      cacheHA.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0

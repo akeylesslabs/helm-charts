@@ -269,6 +269,42 @@ extraObjects:
       minAvailable: {{ .Values.extraMinAvailable }}
 ```
 
+## Cluster Cache Labels
+
+Admission policies that require a label on every workload (for example a Kyverno policy on Services and Deployments) need it on the standalone cache objects as well. Each key adds labels to one object and defaults to `{}`:
+
+```yaml
+globalConfig:
+  clusterCache:
+    service:
+      labels:
+        example.com/app-id: "1234"
+    deployment:
+      labels:
+        example.com/app-id: "1234"
+    pod:
+      labels:
+        example.com/app-id: "1234"
+```
+
+| Value | Object |
+| --- | --- |
+| `globalConfig.clusterCache.service.labels` | cache Service (`<fullname>-cache-svc`) |
+| `globalConfig.clusterCache.deployment.labels` | cache Deployment (`<fullname>-cache`) |
+| `globalConfig.clusterCache.pod.labels` | cache pod template |
+
+The chart's own labels stay on every object, and a key the chart already sets on that object is refused at render time:
+
+| Value | Refused keys |
+| --- | --- |
+| `pod.labels` | `name`, `component` (the Deployment selector and the cache Service select pods by them) |
+| `deployment.labels` | `name`, `component` and the chart labels |
+| `service.labels` | the chart labels |
+
+The chart labels are `helm.sh/chart` and `app.kubernetes.io/` `name`, `instance`, `version`, `managed-by` and `part-of`. Any other key, `app.kubernetes.io/component` included, is passed through.
+
+`cacheHA` (Redis HA) does not use these values.
+
 ## Strict Security Policy (Kyverno/PSA Compliance)
 
 For environments requiring Kyverno or Pod Security Admission (PSA) `restricted` profile compliance, enable the `strictSecurityPolicy` toggle:

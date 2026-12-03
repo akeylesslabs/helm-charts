@@ -1,0 +1,336 @@
+suite: akeyless-gateway cluster cache labels
+tests:
+  - it: cache Service carries only the chart labels by default
+    template: templates/akeyless-cache/svc.yaml
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: akeyless-gateway-3.16.0
+            app.kubernetes.io/name: akeyless-gateway
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/version: "5.8.0_3.7.1"
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: akeyless-gateway
+
+  - it: cache Deployment carries only the chart labels by default
+    template: templates/akeyless-cache/cache.yaml
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+            helm.sh/chart: akeyless-gateway-3.16.0
+            app.kubernetes.io/name: akeyless-gateway
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/version: "5.8.0_3.7.1"
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: akeyless-gateway
+
+  - it: cache pod template carries only the selector labels by default
+    template: templates/akeyless-cache/cache.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+
+  - it: service.labels lands on the cache Service only
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: metadata.labels["example.com/app-id"]
+          value: "1234"
+        template: templates/akeyless-cache/svc.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: spec.template.metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+
+  - it: deployment.labels lands on the cache Deployment only
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: metadata.labels["example.com/app-id"]
+          value: "1234"
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: spec.template.metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/svc.yaml
+
+  - it: pod.labels lands on the cache pod template only
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["example.com/app-id"]
+          value: "1234"
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/cache.yaml
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+        template: templates/akeyless-cache/svc.yaml
+
+  - it: pod.labels leaves the selector and the pod's selector labels intact
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+      - equal:
+          path: spec.template.metadata.labels.name
+          value: RELEASE-NAME-akeyless-gateway-cache-svc
+      - equal:
+          path: spec.template.metadata.labels.component
+          value: cache
+
+  - it: pod.labels and pod.annotations render together
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+      globalConfig.clusterCache.pod.annotations:
+        example.com/note: kept
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["example.com/app-id"]
+          value: "1234"
+      - equal:
+          path: spec.template.metadata.annotations["example.com/note"]
+          value: kept
+
+  - it: several labels render on each object
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        example.com/app-id: "1234"
+        team: platform
+      globalConfig.clusterCache.deployment.labels:
+        example.com/app-id: "1234"
+        team: platform
+      globalConfig.clusterCache.pod.labels:
+        example.com/app-id: "1234"
+        team: platform
+    asserts:
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: metadata.labels["example.com/app-id"]
+          value: "1234"
+
+  - it: values files written before these keys existed still render
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service: null
+      globalConfig.clusterCache.deployment: null
+      globalConfig.clusterCache.pod: null
+    asserts:
+      - notExists:
+          path: metadata.labels["example.com/app-id"]
+
+  - it: cacheHA renders neither cache object
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      cacheHA.enabled: true
+      globalConfig.clusterCache.service.labels:
+        example.com/app-id: "1234"
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: pod.labels refuses the chart-owned key name
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        team: a
+        name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.pod.labels.name is reserved: the chart sets this label on the cluster cache pod"
+
+  - it: pod.labels refuses the chart-owned key component
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        team: a
+        component: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.pod.labels.component is reserved: the chart sets this label on the cluster cache pod"
+
+  - it: deployment.labels refuses the chart-owned key name
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.name is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: deployment.labels refuses the chart-owned key component
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        component: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.component is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: deployment.labels refuses the chart-owned key app.kubernetes.io/name
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.app.kubernetes.io/name is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: deployment.labels refuses the chart-owned key helm.sh/chart
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.deployment.labels:
+        team: a
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.deployment.labels.helm.sh/chart is reserved: the chart sets this label on the cluster cache deployment"
+
+  - it: service.labels refuses the chart-owned key app.kubernetes.io/name
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        team: a
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.service.labels.app.kubernetes.io/name is reserved: the chart sets this label on the cluster cache service"
+
+  - it: service.labels refuses the chart-owned key app.kubernetes.io/managed-by
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        team: a
+        app.kubernetes.io/managed-by: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.service.labels.app.kubernetes.io/managed-by is reserved: the chart sets this label on the cluster cache service"
+
+  - it: service.labels refuses the chart-owned key helm.sh/chart
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        team: a
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: "globalConfig.clusterCache.service.labels.helm.sh/chart is reserved: the chart sets this label on the cluster cache service"
+
+  - it: keys that only resemble chart-owned keys pass through on every object
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        component: svc-extra
+        app.kubernetes.io/component: cache
+      globalConfig.clusterCache.deployment.labels:
+        app.kubernetes.io/component: cache
+        Name: x
+      globalConfig.clusterCache.pod.labels:
+        app.kubernetes.io/component: cache-extra
+        component-owner: team-a
+        Name: x
+    asserts:
+      - exists:
+          path: metadata.labels["app.kubernetes.io/component"]
+
+  - it: unowned pod labels render beside the selector and the selector does not move
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.pod.labels:
+        app.kubernetes.io/component: cache-extra
+        component-owner: team-a
+        Name: x
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+            app.kubernetes.io/component: cache-extra
+            component-owner: team-a
+            Name: x
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+
+  - it: service.labels component is not owned on the Service and renders
+    template: templates/akeyless-cache/svc.yaml
+    set:
+      globalConfig.clusterCache.service.labels:
+        component: svc-extra
+    asserts:
+      - equal:
+          path: metadata.labels.component
+          value: svc-extra
+      - equal:
+          path: spec.selector
+          value:
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+            component: cache
+
+  - it: cacheHA skips the refusal with the rest of both templates
+    templates:
+      - templates/akeyless-cache/svc.yaml
+      - templates/akeyless-cache/cache.yaml
+    set:
+      cacheHA.enabled: true
+      globalConfig.clusterCache.service.labels:
+        helm.sh/chart: x
+      globalConfig.clusterCache.deployment.labels:
+        component: x
+      globalConfig.clusterCache.pod.labels:
+        component: x
+    asserts:
+      - hasDocuments:
+          count: 0
