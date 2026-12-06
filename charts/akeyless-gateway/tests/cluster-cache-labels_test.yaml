@@ -6,10 +6,10 @@ tests:
       - equal:
           path: metadata.labels
           value:
-            helm.sh/chart: akeyless-gateway-3.16.0
+            helm.sh/chart: akeyless-gateway-0.0.0-test
             app.kubernetes.io/name: akeyless-gateway
             app.kubernetes.io/instance: RELEASE-NAME
-            app.kubernetes.io/version: "5.8.0_3.7.1"
+            app.kubernetes.io/version: "0.0.0-test"
             app.kubernetes.io/managed-by: Helm
             app.kubernetes.io/part-of: akeyless-gateway
 
@@ -21,10 +21,10 @@ tests:
           value:
             name: RELEASE-NAME-akeyless-gateway-cache-svc
             component: cache
-            helm.sh/chart: akeyless-gateway-3.16.0
+            helm.sh/chart: akeyless-gateway-0.0.0-test
             app.kubernetes.io/name: akeyless-gateway
             app.kubernetes.io/instance: RELEASE-NAME
-            app.kubernetes.io/version: "5.8.0_3.7.1"
+            app.kubernetes.io/version: "0.0.0-test"
             app.kubernetes.io/managed-by: Helm
             app.kubernetes.io/part-of: akeyless-gateway
 

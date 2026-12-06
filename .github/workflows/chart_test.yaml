@@ -91,8 +91,10 @@ jobs:
           # helm unittest no-ops cleanly (exit 0, "0 passed, 0 total") on a
           # chart with no tests/*_test.yaml suites, so this runs unconditionally
           # per changed chart rather than needing to detect which ones have tests.
+          # The script pins the chart's version metadata in a copy, so a release
+          # bump of Chart.yaml cannot fail the tests that assert rendered versions.
           while IFS= read -r chart; do
-            helm unittest "$chart"
+            bash .github/scripts/helm_unittest_pinned.sh "$chart"
           done <<< "$CHANGED_CHARTS"
 
       - name: Create kind cluster
