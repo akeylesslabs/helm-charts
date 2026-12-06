@@ -7,7 +7,7 @@
 # fail on every bump. In the copy those fields are 0.0.0-test, so the tests assert
 # that value and a bump never touches them.
 # Run:  bash .github/scripts/helm_unittest_pinned.sh charts/akeyless-gateway [helm unittest args]
-# Update snapshots: add -u, the rewritten snapshot files are copied back into the chart.
+# Update snapshots: add -u (or --update-snapshot), the rewritten snapshot files are copied back into the chart.
 
 set -euo pipefail
 
@@ -43,7 +43,13 @@ status=0
 helm unittest "$@" "${chart_copy}" || status=$?
 
 # With -u the snapshots are rewritten inside the copy, so bring them back.
-if [[ " $* " == *" -u "* && -d "${chart_copy}/tests/__snapshot__" ]]; then
+update_snapshots=false
+for arg in "$@"; do
+  case "${arg}" in
+    -u | --update-snapshot | --update-snapshot=true) update_snapshots=true ;;
+  esac
+done
+if [[ "${update_snapshots}" == "true" && -d "${chart_copy}/tests/__snapshot__" ]]; then
   cp -R "${chart_copy}/tests/__snapshot__/." "${chart_dir}/tests/__snapshot__/"
 fi
 exit "${status}"
