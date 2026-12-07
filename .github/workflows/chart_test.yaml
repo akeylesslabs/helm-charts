@@ -22,7 +22,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run release-script unit tests
-        run: bash .github/scripts/test_select_charts.sh
+        run: |
+          bash .github/scripts/test_select_charts.sh
+          bash .github/scripts/test_bump_chart.sh
 
 
   chart-test:
@@ -94,6 +96,12 @@ jobs:
           while IFS= read -r chart; do
             helm unittest "$chart"
           done <<< "$CHANGED_CHARTS"
+
+      - name: Run helm-unittest after a replayed release bump
+        if: steps.list-changed.outputs.changed == 'true'
+        env:
+          CHANGED_CHARTS: ${{ steps.list-changed.outputs.changed-charts }}
+        run: bash .github/scripts/test_release_bump.sh
 
       - name: Create kind cluster
         if: steps.list-changed.outputs.changed == 'true'

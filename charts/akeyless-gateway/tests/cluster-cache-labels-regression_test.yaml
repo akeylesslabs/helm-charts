@@ -4,6 +4,7 @@ templates:
   - templates/akeyless-cache/cache.yaml
 chart:
   version: 0.0.0-regression
+  appVersion: 0.0.0-regression
 set:
   globalConfig.gatewayAuth.gatewayAccessId: p-regression
   globalConfig.gatewayAuth.gatewayAccessType: access_key

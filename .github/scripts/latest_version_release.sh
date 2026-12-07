@@ -59,52 +59,7 @@ for chart in "${charts[@]}"; do
   fi
   
   pushd "$GITHUB_WORKSPACE/charts/${chart}"
-    # bump chart version
-    chart_version=$(extract_chart_field "." "version")
-    bump_version "${chart_version}" "${major_minor_patch}"
-    if [[ -z "${new_version}" ]]; then
-      die "Failed to bump version from ${chart_version} with ${major_minor_patch}"
-    fi
-    new_chart_version=${new_version} && echo "The new Chart version is: ${new_chart_version}"
-    update_chart_field "." "version" "${new_chart_version}"
-
-    # edit app version for akeyless-secure-remote-access
-    if [[ "${chart}" == "akeyless-secure-remote-access" ]]; then
-      # edit app service version
-      if [[ "${service}" == "zero-trust-bastion" ]]; then
-        sra_inner_chart="ztbVersion"
-      elif [[ "${service}" == "zt-portal" ]]; then
-        sra_inner_chart="ztpVersion"
-      else
-        die "Bad SRA service name"
-      fi
-
-      update_chart_field "." "${sra_inner_chart}" "${app_version}"
-      # edit sra app version
-      ztb_app_ver=$(extract_chart_field "." "ztbVersion")
-      ztp_app_ver=$(extract_chart_field "." "ztpVersion")
-      new_app_version="${ztb_app_ver}_${ztp_app_ver}"
-      update_chart_field "." "appVersion" "${new_app_version}"
-
-    elif [[ "${chart}" == "akeyless-gateway" ]]; then
-      # edit app version for akeyless-gateway
-      if [[ "${service}" == "zero-trust-bastion" ]]; then
-        gateway_inner_chart="sraVersion"
-      elif [[ "${service}" == "gateway" ]]; then
-        gateway_inner_chart="gatewayVersion"
-      else
-        die "Bad gateway service name"
-      fi
-      update_chart_field "." "${gateway_inner_chart}" "${app_version}"
-      # edit sra app version
-      gateway_app_ver=$(extract_chart_field "." "gatewayVersion")
-      sra_app_ver=$(extract_chart_field "." "sraVersion")
-      update_chart_field "." "appVersion" "${gateway_app_ver}_${sra_app_ver}"
-      new_app_version="${gateway_app_ver}_${sra_app_ver}"
-    else
-      new_app_version="${app_version}"
-      update_chart_field "." "appVersion" "${new_app_version}"
-    fi
+    bump_chart_release_versions "." "${chart}" "${service}" "${major_minor_patch}" "${app_version}"
 
     git add -A && git commit -m "Updated ${service} helm chart version to latest: ${new_app_version}" || die "Failed to commit changes to git"
 
