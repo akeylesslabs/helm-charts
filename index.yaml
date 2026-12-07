@@ -3882,6 +3882,33 @@ entries:
   akeyless-gateway:
   - annotations:
       gatewayVersion: 5.8.0
+      sraVersion: 3.8.0
+    apiVersion: v2
+    appVersion: 5.8.0_3.8.0
+    created: "2026-12-07T13:30:39.417609138Z"
+    dependencies:
+    - alias: cacheHA
+      condition: cacheHA.enabled
+      name: redis-ha
+      repository: https://dandydeveloper.github.io/charts/
+      version: 4.35.10
+    description: A Helm chart for Kubernetes that deploys akeyless-gateway
+    digest: 48ff7460c3374f3811a07903d69d42ba36ff7cf56d8f101c878ccb021e0d9705
+    icon: https://akeyless-908832575.imgix.net/wp-content/uploads/2024/03/akeyless-2024.png?auto=format%2Ccompress&fm=webp&ixlib=php-3.3.0
+    keywords:
+    - akeyless-gateway
+    - sra
+    maintainers:
+    - email: support@akeyless.io
+      name: Akeyless
+      url: https://www.akeyless.io
+    name: akeyless-gateway
+    type: application
+    urls:
+    - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-gateway-3.17.0/akeyless-gateway-3.17.0.tgz
+    version: 3.17.0
+  - annotations:
+      gatewayVersion: 5.8.0
       sraVersion: 3.7.1
     apiVersion: v2
     appVersion: 5.8.0_3.7.1
@@ -9287,6 +9314,24 @@ entries:
     - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-secrets-injection-1.0.0/akeyless-secrets-injection-1.0.0.tgz
     version: 1.0.0
   akeyless-sra:
+  - annotations:
+      ztbVersion: 3.8.0
+      ztpVersion: 2.2.3
+    apiVersion: v2
+    appVersion: 3.8.0_2.2.3
+    created: "2026-12-07T13:30:39.628423169Z"
+    description: A Helm chart for Kubernetes akeyless-zero-trust-bastion, akeyless-ssh-bastion
+      and akeyless-zero-trust-portal deployments
+    digest: adc5cdffbd1438c65cb05cc91a481d85949faafae3283b70d09ec78685bbae6a
+    maintainers:
+    - email: support@akeyless.io
+      name: Akeyless
+      url: https://www.akeyless.io
+    name: akeyless-sra
+    type: application
+    urls:
+    - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-sra-3.8.0/akeyless-sra-3.8.0.tgz
+    version: 3.8.0
   - annotations:
       ztbVersion: 3.7.0
       ztpVersion: 2.2.3
@@ -16129,4 +16174,4 @@ entries:
     urls:
     - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-zero-trust-web-access-1.0.0/akeyless-zero-trust-web-access-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-07T13:06:47.392016637Z"
+generated: "2026-12-07T13:30:39.629977762Z"
