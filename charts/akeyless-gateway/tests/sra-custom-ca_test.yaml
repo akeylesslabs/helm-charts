@@ -4,8 +4,17 @@ templates:
   - templates/akeyless-secure-remote-access/ssh-deployment.yaml
 set:
   sra.enabled: true
+  sra.image.tag: 3.7.1
   sra.sshConfig.CAPublicKey: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7 test
 tests:
+  - it: uses the chart's SRA version when no image tag is set
+    set:
+      sra.image.tag: ""
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: ^akeyless/zero-trust-bastion:[0-9]+\.[0-9]+\.[0-9]+$
+
   - it: mounts nothing when sra.customCA is off, even with a source set
     set:
       globalConfig.TLSConf.tlsExistingSecret: gw-tls
