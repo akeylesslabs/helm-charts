@@ -63,9 +63,17 @@ run_checks() {
 mode="yq"
 run_checks
 
-no_yq_path="$(tr ':' '\n' <<< "${PATH}" | while IFS= read -r d; do [[ -x "${d}/yq" ]] || printf '%s:' "${d}"; done)"
 mode="awk"
-PATH="${no_yq_path%:}" run_checks
+(
+  command() {
+    if [[ "$1" == "-v" && "$2" == "yq" ]]; then
+      return 1
+    fi
+    builtin command "$@"
+  }
+  run_checks
+  exit "${fail}"
+) || fail=1
 
 rm -rf "${work}"
 
