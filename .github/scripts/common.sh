@@ -268,7 +268,7 @@ update_chart_field() {
     # Now update the existing field
     awk -v field="$field" -v new_val="$new_value" '
       # Track if we are in annotations section
-      /^annotations:/ { in_annotations = 1; next }
+      /^annotations:/ { in_annotations = 1; print; next }
       /^[^ ]/ && !/^annotations:/ { in_annotations = 0 }
       
       # Match root level field (not indented, not in annotations)
