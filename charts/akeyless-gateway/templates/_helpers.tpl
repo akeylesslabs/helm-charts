@@ -217,6 +217,14 @@ false
 {{- end -}}
 {{- end -}}
 
+{{- define "akeyless-gateway.clusterCache.refuseOwnedLabels" -}}
+{{- range $key, $_ := (.userLabels | default dict) }}
+{{- if hasKey $.ownedLabels $key }}
+{{- fail (printf "globalConfig.clusterCache.%s.labels.%s is reserved: the chart sets this label on the cluster cache %s" $.object $key $.object) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- define "akeyless-gateway.clusterCache.labels" -}}
 name: {{ include "akeyless-gateway.clusterCache.SvcName" . }}
 component: cache
