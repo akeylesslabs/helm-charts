@@ -1,0 +1,64 @@
+{{- /* No rule field names a backend: every rule routes to the web console's
+       port on the internal Service, by port name. That Service also carries
+       the control API, so a free-form backend would let an Ingress publish it,
+       which this chart only lets out behind control.publishToUntrustedNetworks. */ -}}
+{{- $ingress := default (dict) .Values.ingress -}}
+{{- if $ingress.enabled }}
+{{- if not .Values.web.enabled }}
+{{- fail "ingress.enabled: the Ingress fronts the web console, and web.enabled is false, so it would route to a Service that does not exist. Turn the console on or the Ingress off. This still holds when schema validation is skipped." }}
+{{- end }}
+{{- range $k, $v := $ingress.annotations }}
+{{- if hasSuffix "-snippet" $k }}
+{{- fail (printf "ingress.annotations: %s injects controller configuration, which can route this Ingress past the web console. Snippet annotations are refused. This still holds when schema validation is skipped." $k) }}
+{{- end }}
+{{- end }}
+{{- $labels := merge (include "sra.labels" . | fromYaml) (default (dict) $ingress.labels) }}
+{{- $annotations := dict }}
+{{- if $ingress.certManager }}
+{{- $_ := set $annotations "kubernetes.io/tls-acme" "true" }}
+{{- end }}
+{{- $annotations = merge (deepCopy (default (dict) $ingress.annotations)) $annotations }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "sra.fullname" . }}
+  labels:
+    {{- range $k, $v := $labels }}
+    {{ $k | quote }}: {{ $v | quote }}
+    {{- end }}
+  {{- with $annotations }}
+  annotations:
+    {{- range $k, $v := . }}
+    {{ $k | quote }}: {{ $v | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  {{- with $ingress.ingressClassName }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  rules:
+    {{- range $ingress.rules }}
+    {{- $host := required "ingress.rules[].hostname is required: a rule with no host matches every host. This still holds when schema validation is skipped." .hostname }}
+    {{- if and $ingress.tls (not $ingress.existingSecret) (hasPrefix "*" $host) }}
+    {{- fail (printf "ingress.rules[].hostname %s: a wildcard host with tls needs ingress.existingSecret, because %s-tls is not a valid Secret name. This still holds when schema validation is skipped." $host $host) }}
+    {{- end }}
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: {{ .path | default $ingress.path | default "/" | quote }}
+            pathType: {{ $ingress.pathType | default "ImplementationSpecific" }}
+            backend:
+              service:
+                name: {{ include "sra.fullname" $ }}
+                port:
+                  name: {{ include "sra.webPortName" $ }}
+    {{- end }}
+  {{- if $ingress.tls }}
+  tls:
+    {{- range $ingress.rules }}
+    - hosts:
+        - {{ .hostname | quote }}
+      secretName: {{ include "sra.ingressTLSSecretName" (dict "hostname" .hostname "existingSecret" $ingress.existingSecret) | quote }}
+    {{- end }}
+  {{- end }}
+{{- end }}

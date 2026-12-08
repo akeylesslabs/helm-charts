@@ -1,0 +1,1304 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Akeyless Modern PAM chart values",
+  "description": "Every block the templates read without a presence check is required here. Setting one to null in a values file removes it rather than emptying it, and the render that follows dereferences nothing and reports a nil pointer against a line number, which names neither the value nor the file it came from. Required turns each of those into a refusal that names the path.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "description": "Injected by Helm into every subchart. Declared so strict validation does not reject a parent-supplied global block.",
+      "type": "object"
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Exactly one. A prepared session lives in the memory of the pod that prepared it, so a launch and its attach landing on two pods fails. The render refuses more than one, with that reason, until sessions are shared between pods."
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "description": "Empty, or sha256:<64 hex characters>. Takes precedence over tag: the deployment then references repository@digest instead of repository:tag, which is what lets an install pin the exact image cosign verified rather than a mutable tag.",
+          "pattern": "^(|sha256:[0-9a-f]{64})$"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
+        }
+      }
+    },
+    "logLevel": {
+      "type": "string",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    },
+    "defaultSessionTTL": {
+      "$ref": "#/definitions/duration"
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Base URL of the Akeyless Gateway API v2. The gateway serves v2 on two ports under different prefixes, and both are valid: PORT 8000 under /api/v2 (the main service, reverse-proxied) and PORT 8080 under /v2 (the internal service, direct). In cluster, prefer the main service: http://<gateway>.<namespace>.svc.cluster.local:8000/api/v2. A bare origin is rejected here because on port 8000 it fails quietly: the reachability probe passes and the first session fails. No pattern can check the prefix against the port, so the runtime probe is the real enforcement.",
+          "pattern": "^https?://.+/v2$"
+        },
+        "configUrl": {
+          "type": "string",
+          "pattern": "^$|^https?://[^/]+/?$",
+          "description": "The gateway configuration origin, scheme host and port with no path, for example https://<gateway>.<namespace>.svc.cluster.local:8000. With guacd enabled, its certificate store is handed to guacd so a desktop certificate its authorities issued validates. Empty leaves guacd with its system roots alone."
+        },
+        "caBundle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "wait": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "An init step that waits for the gateway to answer its status route before the bastion starts, because the bastion's boot check is fatal and a gateway that is not up yet would restart the pod until it is.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "timeout": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(s|m|h)$",
+              "description": "How long the init step waits, a number above zero and a unit s, m or h."
+            }
+          }
+        }
+      },
+      "required": [
+        "url",
+        "caBundle"
+      ]
+    },
+    "broker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accessId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of a Secret holding the broker access key. It need not exist to render, only to run."
+        },
+        "accessKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowInProcessNonProduction": {
+          "type": "boolean",
+          "description": "Accepts the privileged broker sharing an address space with every protocol engine. The binary refuses to start without it while the broker is in-process. Never true for production."
+        }
+      },
+      "required": [
+        "accessId",
+        "existingSecret"
+      ]
+    },
+    "control": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "$ref": "#/definitions/port"
+        },
+        "service": {
+          "$ref": "#/definitions/serviceExposure"
+        },
+        "publishToUntrustedNetworks": {
+          "type": "boolean",
+          "description": "Accepts that the session-brokering API answers beyond the cluster. Required before control.service asks a platform for external routing at all, whether through a routable type or through an annotation, so publishing POST /v1/connect and POST /v1/prepare is a named act rather than a side effect of exposing a gate."
+        }
+      },
+      "required": [
+        "service"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "$ref": "#/definitions/serviceAsksForRouting"
+          },
+          "then": {
+            "properties": {
+              "publishToUntrustedNetworks": {
+                "const": true
+              }
+            },
+            "required": [
+              "publishToUntrustedNetworks"
+            ]
+          }
+        },
+        {
+          "$ref": "#/definitions/nodePortNeedsPinning"
+        }
+      ]
+    },
+    "ssh": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "$ref": "#/definitions/port"
+        },
+        "service": {
+          "$ref": "#/definitions/serviceExposure"
+        },
+        "externalPort": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "What the gate advertises to clients, which is what they dial. Zero means the port this chart publishes: the node port for a NodePort Service, otherwise ssh.service.port. Set it only when something in front answers on a different port."
+        },
+        "caPublicKey": {
+          "type": "string"
+        },
+        "hostKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "knownHosts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "A known_hosts line: host pattern, key type, then the base64 key.",
+                "pattern": "^[^ ]+ +(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) +[A-Za-z0-9+/=]+"
+              }
+            },
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "allowUnverifiedNonProduction": {
+              "type": "boolean",
+              "description": "Not for production. Stops checking target host keys, so anything answering on a target's address receives the brokered login, and any authorized user can send a static or rotated item's secret to a host they control."
+            }
+          }
+        }
+      },
+      "required": [
+        "service",
+        "hostKey",
+        "knownHosts"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "caPublicKey"
+            ],
+            "properties": {
+              "caPublicKey": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The SSH gate refuses to start without the cert-issuer CA public key, so enabling it without one would render a pod that cannot serve.",
+                "pattern": "^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) "
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/definitions/exposedGateNeedsEnabling"
+        },
+        {
+          "$ref": "#/definitions/nodePortNeedsPinning"
+        }
+      ]
+    },
+    "web": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "$ref": "#/definitions/port"
+        },
+        "service": {
+          "$ref": "#/definitions/serviceExposure"
+        },
+        "allowedOrigins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^https?://"
+          }
+        }
+      },
+      "required": [
+        "service"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/definitions/exposedGateNeedsEnabling"
+        },
+        {
+          "$ref": "#/definitions/nodePortNeedsPinning"
+        }
+      ]
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "description": "An Ingress in front of the web console. Its backend is fixed to the web console's Service, so a rule takes a host name and a path and nothing that names a Service or a port: pointing an Ingress at the control API would publish it without control.publishToUntrustedNetworks.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ingressClassName": {
+          "type": "string"
+        },
+        "labels": {
+          "$ref": "#/definitions/stringMap"
+        },
+        "annotations": {
+          "$ref": "#/definitions/ingressAnnotations"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "hostname"
+            ],
+            "properties": {
+              "hostname": {
+                "type": "string",
+                "pattern": "^(\\*\\.)?[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$",
+                "maxLength": 249,
+                "description": "A host name, or a wildcard such as *.example.com. At most 249 characters, so the derived <hostname>-tls Secret name stays within Kubernetes' 253."
+              },
+              "path": {
+                "enum": [
+                  "/"
+                ],
+                "description": "The console's routes are anchored at the root of its host, so a prefix would reach it unstripped and answer 404 everywhere. Only / is accepted."
+              }
+            }
+          }
+        },
+        "path": {
+          "enum": [
+            "/"
+          ],
+          "description": "The console's routes are anchored at the root of its host, so a prefix would reach it unstripped and answer 404 everywhere. Only / is accepted."
+        },
+        "pathType": {
+          "enum": [
+            "ImplementationSpecific",
+            "Prefix"
+          ],
+          "description": "Exact is not offered: it would match / alone, and the console's assets, launch and WebSocket routes would fall outside the rule."
+        },
+        "tls": {
+          "type": "boolean"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "certManager": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "description": "An enabled Ingress with no rule is refused by the API server at apply time, after the rest of the release has been written.",
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "rules"
+            ],
+            "properties": {
+              "rules": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "description": "A TLS Secret or a certificate request does nothing without tls, so either one alone would read as TLS that is not there.",
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "existingSecret": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "existingSecret"
+                ]
+              },
+              {
+                "properties": {
+                  "certManager": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "certManager"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "tls": {
+                "const": true
+              }
+            },
+            "required": [
+              "tls"
+            ]
+          }
+        },
+        {
+          "description": "A wildcard host has no valid <hostname>-tls Secret name, so with tls it needs existingSecret.",
+          "if": {
+            "properties": {
+              "tls": {
+                "const": true
+              },
+              "existingSecret": {
+                "maxLength": 0
+              }
+            },
+            "required": [
+              "tls"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rules": {
+                "items": {
+                  "properties": {
+                    "hostname": {
+                      "pattern": "^[a-z0-9]"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Session recording. When enabled, the chosen destination's settings are required, so a pod never starts recording to nowhere.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "captureKeystrokes": {
+          "type": "boolean",
+          "description": "Adds the keys typed for each line, including what a terminal hid. Off unless a reviewed policy needs it."
+        },
+        "captureOutput": {
+          "type": "boolean"
+        },
+        "masking": {
+          "type": "boolean"
+        },
+        "consolidationBudgetMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576,
+          "description": "MiB held across open sessions to build each one's single object. A session that would pass it stays as segments only."
+        },
+        "queuedOutputMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576,
+          "description": "MiB of output all sessions together may hold queued at once, ahead of masking. Output past it is dropped and marked. Commands are never counted against it."
+        },
+        "maskPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\s#](?:[^\\n]*[^\\s])?$",
+            "description": "One RE2 pattern on one line, starting with neither whitespace nor #, and ending in no whitespace. The process reads the entries as lines, treats a line starting with # as a comment, skips blank lines and trims the rest, so an entry that breaks any of these would be dropped or changed without a word."
+          },
+          "description": "RE2 patterns, one per entry. A pattern cannot span lines, because the entries reach the process as lines."
+        },
+        "s3": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bucket": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "keyPrefix": {
+              "type": "string"
+            },
+            "existingSecret": {
+              "type": "string",
+              "description": "Name of a Secret holding the destination credentials. It need not exist to render, only to run."
+            },
+            "accessKeyIdKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "secretAccessKeyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sessionTokenKey": {
+              "type": "string"
+            },
+            "proxy": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "An outbound proxy for the recording upload alone. The upload tunnels through it and verifies the bucket's certificate inside. An ambient HTTPS_PROXY is never used.",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^$|^https?://[^/@?#\\s]+/?$",
+                  "description": "http://host:port or https://host:port. Credentials, a path or a query are refused, because the URL renders into the pod spec in the clear."
+                },
+                "existingSecret": {
+                  "type": "string",
+                  "description": "Name of a Secret holding the proxy's username and password. It need not exist to render, only to run."
+                },
+                "usernameKey": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "passwordKey": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "existingSecret": {
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "existingSecret"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "url": {
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "aws-s3",
+            "azure-blob"
+          ],
+          "description": "Where recordings go: aws-s3 or azure-blob. One destination at a time."
+        },
+        "azure": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "account": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]{3,24}$"
+            },
+            "container": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^$|^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "keyPrefix": {
+              "type": "string"
+            },
+            "clientId": {
+              "type": "string",
+              "description": "Application (client) id of the app the bastion writes as."
+            },
+            "credentialItem": {
+              "type": "string",
+              "description": "Path of the Akeyless Azure AD dynamic secret that mints the app's short-lived client secret."
+            },
+            "endpoint": {
+              "type": "string",
+              "pattern": "^$|^https://[^@?#\\s]+$",
+              "description": "The account's blob endpoint, for an emulator. Empty uses the public cloud's."
+            },
+            "proxy": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "An outbound proxy for the Azure upload and its token requests alone. An ambient HTTPS_PROXY is never used.",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^$|^https?://[^/@?#\\s]+/?$",
+                  "description": "http://host:port or https://host:port. Credentials, a path or a query are refused, because the URL renders into the pod spec in the clear."
+                },
+                "existingSecret": {
+                  "type": "string",
+                  "description": "Name of a Secret holding the proxy's username and password. It need not exist to render, only to run."
+                },
+                "usernameKey": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "passwordKey": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "existingSecret": {
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "existingSecret"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "url": {
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              },
+              "destination": {
+                "not": {
+                  "const": "azure-blob"
+                }
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "properties": {
+              "s3": {
+                "properties": {
+                  "bucket": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "region": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "existingSecret": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "bucket",
+                  "region",
+                  "existingSecret"
+                ]
+              }
+            },
+            "required": [
+              "s3"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              },
+              "destination": {
+                "const": "azure-blob"
+              }
+            },
+            "required": [
+              "enabled",
+              "destination"
+            ]
+          },
+          "then": {
+            "properties": {
+              "azure": {
+                "properties": {
+                  "account": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "container": {
+                    "type": "string",
+                    "minLength": 3
+                  },
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "credentialItem": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "account",
+                  "container",
+                  "clientId",
+                  "credentialItem"
+                ]
+              }
+            },
+            "required": [
+              "azure"
+            ]
+          }
+        }
+      ]
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "description": "A second bound on what may reach the pod, for a cluster whose CNI enforces it. The remote-desktop engine binding loopback is the control that holds without it, because whether a policy is enforced is a property of the cluster rather than of the object existing.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ingressFrom": {
+          "type": "array",
+          "description": "NetworkPolicyPeer entries. Empty means every source, which is what publishing a Service already implies.",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "guacd": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "Content pin for the tag above. A registry tag is mutable, so with IfNotPresent an upstream re-push would otherwise change which daemon parses the remote-desktop wire."
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        },
+        "port": {
+          "$ref": "#/definitions/port"
+        },
+        "runAsUser": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Zero would run the remote-desktop parser as root, which the pod's runAsNonRoot setting rejects at admission anyway."
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        }
+      },
+      "required": [
+        "image"
+      ]
+    },
+    "resources": {
+      "$ref": "#/definitions/resources"
+    },
+    "livenessProbe": {
+      "$ref": "#/definitions/livenessProbeTimings"
+    },
+    "readinessProbe": {
+      "$ref": "#/definitions/readinessProbeTimings"
+    },
+    "podAnnotations": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "podLabels": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "nodeSelector": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "topologySpreadConstraints": {
+      "type": "array"
+    },
+    "extraEnv": {
+      "type": "array",
+      "description": "Names on the production-posture deny list are refused during rendering, which reports which name and why. A schema 'not' constraint would reject them too, but only as \"'not' failed\", which tells an operator nothing.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "extraObjects": {
+      "type": "array",
+      "description": "Manifests installed as written, each a map or a string rendered through tpl. The exposure checks on this chart's own objects do not apply to them.",
+      "items": {
+        "type": [
+          "object",
+          "string"
+        ]
+      }
+    },
+    "sshConfig": {
+      "type": "object",
+      "deprecated": true,
+      "description": "A key of the current bastion's unified chart, accepted so a values file moved from its sra: block still installs. Mapped where Modern PAM has an equivalent, otherwise ignored. See the migration guide. Mapped: CAPublicKey, service.type, service.port, service.externalTrafficPolicy, service.annotations."
+    },
+    "webConfig": {
+      "type": "object",
+      "deprecated": true,
+      "description": "A key of the current bastion's unified chart, accepted so a values file moved from its sra: block still installs. Mapped where Modern PAM has an equivalent, otherwise ignored. See the migration guide. Nothing under it is applied."
+    },
+    "customCA": {
+      "type": "object",
+      "deprecated": true,
+      "description": "A key of the current bastion's unified chart, accepted so a values file moved from its sra: block still installs. Mapped where Modern PAM has an equivalent, otherwise ignored. See the migration guide. Nothing under it is applied, use gateway.caBundle."
+    },
+    "env": {
+      "type": "array",
+      "deprecated": true,
+      "description": "A key of the current bastion's unified chart, accepted so a values file moved from its sra: block still installs. Mapped where Modern PAM has an equivalent, otherwise ignored. See the migration guide. Mapped to extraEnv when extraEnv is empty."
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Read by a parent chart that bundles this one as a dependency, as its condition. This chart ignores it."
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A budget that lets a node drain evict the one pod. It is expressed as maxUnavailable only, because a minAvailable of 1 on a single replica blocks every drain.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxUnavailable": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "definitions": {
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "serviceExposure": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How one port is reached. Every port carries its own block because the three have different requirements, and a single type over all of them published the session-brokering API whenever the SSH gate was made reachable.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The port this Service publishes. Only ssh.service reads it, and the render refuses it on the others, which publish their listener's port."
+        },
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
+        },
+        "nodePort": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "webNodePort": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The node port the web console answers on when the internal Service is a NodePort. Only control.service reads it, and it is required there with a NodePort type while the console is on, for the same reason nodePort is."
+        },
+        "loadBalancerSourceRanges": {
+          "type": "array",
+          "description": "Source addresses a cloud load balancer will accept, in CIDR form. Empty means every address.",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F:.]+/[0-9]+$"
+          }
+        },
+        "externalTrafficPolicy": {
+          "type": "string",
+          "description": "Local keeps the client source address, which source-based policy and an investigator both read. Cluster replaces it with a node address. Empty leaves the choice to Kubernetes.",
+          "enum": [
+            "",
+            "Cluster",
+            "Local"
+          ]
+        },
+        "sessionAffinity": {
+          "type": "string",
+          "description": "ClientIP sends one client to the same pod while its address holds. It is a partial cover for a deployment that sits behind a NAT or a proxy and never a reason to run more than one replica, because the chart refuses replicaCount above 1.",
+          "enum": [
+            "",
+            "None",
+            "ClientIP"
+          ]
+        }
+      }
+    },
+    "routableServiceType": {
+      "description": "The Service types that put an address in front of a port for something outside the cluster to dial. Written once because more than one rule turns on it, and a type listed in one copy and not the other would be silently exempt from the acknowledgement it was supposed to need. The render suite reads the enum in serviceExposure and asserts every member but ClusterIP is covered here, so adding a fourth type without extending this fails a test rather than opening a door.",
+      "properties": {
+        "service": {
+          "properties": {
+            "type": {
+              "enum": [
+                "NodePort",
+                "LoadBalancer"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      },
+      "required": [
+        "service"
+      ]
+    },
+    "serviceAsksForRouting": {
+      "description": "Either way a values block asks for a port to be reachable from outside: the type Kubernetes itself routes on, or an annotation a platform controller routes on. Annotations count as asking, because several in wide use attach external routing to a Service whose type is still ClusterIP, and a chart that named them individually would only ever be as current as the last cloud release note.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/routableServiceType"
+        },
+        {
+          "properties": {
+            "service": {
+              "properties": {
+                "annotations": {
+                  "minProperties": 1
+                }
+              },
+              "required": [
+                "annotations"
+              ]
+            }
+          },
+          "required": [
+            "service"
+          ]
+        }
+      ]
+    },
+    "exposedGateNeedsEnabling": {
+      "description": "An exposure setting on a gate that is switched off renders no Service at all, so the setting would look applied and do nothing. Refused instead, because a value that silently does nothing is the defect this chart exists to prevent.",
+      "if": {
+        "$ref": "#/definitions/serviceAsksForRouting"
+      },
+      "then": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      }
+    },
+    "nodePortNeedsPinning": {
+      "description": "A node port Kubernetes allocates at install time is not knowable when the chart renders, so whoever has to dial it or record it would get nothing listening. Written once because every Service this chart can turn into a NodePort needs the same rule, and one copied per block is how a third port ends up missing it.",
+      "if": {
+        "properties": {
+          "service": {
+            "properties": {
+              "type": {
+                "const": "NodePort"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "required": [
+          "service"
+        ]
+      },
+      "then": {
+        "properties": {
+          "service": {
+            "properties": {
+              "nodePort": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535,
+                "description": "Choose it here, or use a LoadBalancer."
+              }
+            },
+            "required": [
+              "nodePort"
+            ]
+          }
+        }
+      }
+    },
+    "duration": {
+      "type": "string",
+      "description": "A positive Go duration, such as 15m or 8h. The binary refuses zero at boot.",
+      "pattern": "^[0-9]*[1-9][0-9]*(ns|us|ms|s|m|h)$"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "$ref": "#/definitions/resourceQuantities"
+        },
+        "limits": {
+          "$ref": "#/definitions/resourceQuantities"
+        }
+      }
+    },
+    "resourceQuantities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "memory": {
+          "type": [
+            "string",
+            "number"
+          ]
+        }
+      }
+    },
+    "stringMap": {
+      "type": "object",
+      "description": "Kubernetes accepts only string values here, so a number or a nested map is rejected at apply time rather than at install.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "probeSeconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "livenessProbeTimings": {
+      "type": "object",
+      "description": "Timings only. What the probe checks, /healthz on the control port, is fixed by the chart, so a handler, port or path here is refused. Kubernetes requires a liveness successThreshold of 1, so it is not offered.",
+      "additionalProperties": false,
+      "properties": {
+        "initialDelaySeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "periodSeconds": {
+          "$ref": "#/definitions/probeSeconds"
+        },
+        "timeoutSeconds": {
+          "$ref": "#/definitions/probeSeconds"
+        },
+        "failureThreshold": {
+          "$ref": "#/definitions/probeSeconds"
+        }
+      }
+    },
+    "readinessProbeTimings": {
+      "type": "object",
+      "description": "Timings only. What the probe checks, /readyz on the control port, is fixed by the chart, so a handler, port or path here is refused.",
+      "additionalProperties": false,
+      "properties": {
+        "initialDelaySeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "periodSeconds": {
+          "$ref": "#/definitions/probeSeconds"
+        },
+        "timeoutSeconds": {
+          "$ref": "#/definitions/probeSeconds"
+        },
+        "failureThreshold": {
+          "$ref": "#/definitions/probeSeconds"
+        },
+        "successThreshold": {
+          "$ref": "#/definitions/probeSeconds"
+        }
+      }
+    },
+    "ingressAnnotations": {
+      "type": "object",
+      "description": "Annotation values are strings. A key ending in -snippet is refused: snippet annotations inject controller configuration, and one can route this Ingress past the web console to the control API.",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "patternProperties": {
+        "-snippet$": {
+          "not": {}
+        }
+      }
+    }
+  },
+  "required": [
+    "defaultSessionTTL",
+    "gateway",
+    "broker",
+    "image",
+    "serviceAccount",
+    "control",
+    "ssh",
+    "web",
+    "networkPolicy",
+    "guacd",
+    "recording",
+    "ingress",
+    "livenessProbe",
+    "readinessProbe"
+  ],
+  "allOf": [
+    {
+      "description": "The Ingress routes to the web console's Service, which does not exist while the console is off.",
+      "if": {
+        "properties": {
+          "ingress": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "ingress"
+        ]
+      },
+      "then": {
+        "properties": {
+          "web": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

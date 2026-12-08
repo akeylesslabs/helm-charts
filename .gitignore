@@ -12,7 +12,8 @@ manifest_work_dir/
 .claude/settings.local.json
 
 Chart.lock
-/charts/*/charts/
+/charts/*/charts/*
+!/charts/akeyless-gateway/charts/akeyless-modern-pam/
 **/charts/*.tgz
 **/tmpcharts-*/
 values.yaml.tmp
