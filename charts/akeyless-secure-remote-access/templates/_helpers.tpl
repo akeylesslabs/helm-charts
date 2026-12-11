@@ -182,7 +182,7 @@ Get the Ingress TLS secret.
     image: "{{ .Values.redisStorage.image.repository }}:{{ .Values.redisStorage.image.tag }}"
     imagePullPolicy: {{ .Values.redisStorage.image.pullPolicy }}
   {{- else }}
-    image: "public.ecr.aws/docker/library/redis:8.6.6-alpine"
+    image: "akeyless/cache:8.10.4@sha256:72d2e6f5008200035f9d8304d560cad727dea2e2982266c19b4a8148989e9264"
     imagePullPolicy: "IfNotPresent"
   {{- end -}}
 {{- end -}}

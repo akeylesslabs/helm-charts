@@ -1,0 +1,24 @@
+suite: akeyless-secure-remote-access redis storage image
+templates:
+  - templates/redisStorage.yaml
+set:
+  redisStorage.enabled: true
+tests:
+  - it: defaults to the akeyless/cache image pinned by digest
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: akeyless/cache:8.10.4@sha256:72d2e6f5008200035f9d8304d560cad727dea2e2982266c19b4a8148989e9264
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: renders nothing when redis storage is off
+    set:
+      redisStorage.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
