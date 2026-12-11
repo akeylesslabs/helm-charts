@@ -16,6 +16,23 @@ tests:
           path: spec.template.spec.containers[0].imagePullPolicy
           value: IfNotPresent
 
+  - it: an image override replaces the default
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      redisStorage.image:
+        repository: public.ecr.aws/docker/library/redis
+        tag: 8.6.6-alpine
+        pullPolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: public.ecr.aws/docker/library/redis:8.6.6-alpine
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+
   - it: renders nothing when redis storage is off
     set:
       redisStorage.enabled: false

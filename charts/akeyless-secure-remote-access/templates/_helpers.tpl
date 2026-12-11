@@ -178,7 +178,7 @@ Get the Ingress TLS secret.
 {{- end -}}
 
 {{- define "akeyless-secure-remote-access.redisStorageImage" -}}
-  {{- if .Values.redisStorage.image -}}
+  {{- if .Values.redisStorage.image }}
     image: "{{ .Values.redisStorage.image.repository }}:{{ .Values.redisStorage.image.tag }}"
     imagePullPolicy: {{ .Values.redisStorage.image.pullPolicy }}
   {{- else }}
