@@ -160,7 +160,7 @@ Generate chart secret name
   {{- printf "image: %s:%s\n" (required "A valid .Values.globalConfig.clusterCache.image.repository entry required!" .Values.globalConfig.clusterCache.image.repository) (required "A valid .Values.globalConfig.clusterCache.image.tag entry required!" .Values.globalConfig.clusterCache.image.tag | toString)  -}}
   {{- printf "imagePullPolicy: %s" (.Values.globalConfig.clusterCache.image.imagePullPolicy | default "IfNotPresent"  | quote ) -}}
   {{- else -}}
-  {{- printf "image: %s\n" ("public.ecr.aws/docker/library/redis:8.6.6-alpine" | quote) -}}
+  {{- printf "image: %s\n" ("akeyless/cache:8.10.4@sha256:72d2e6f5008200035f9d8304d560cad727dea2e2982266c19b4a8148989e9264" | quote) -}}
   {{- printf "imagePullPolicy: %s\n" ("IfNotPresent" | quote) -}}
   {{- end -}}
 {{- end -}}
