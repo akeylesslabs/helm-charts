@@ -1,0 +1,71 @@
+suite: akeyless-gateway cluster cache image
+templates:
+  - templates/akeyless-cache/cache.yaml
+set:
+  globalConfig.gatewayAuth.gatewayAccessId: p-unit
+  globalConfig.gatewayAuth.gatewayAccessType: access_key
+  globalConfig.gatewayAuth.gatewayCredentialsExistingSecret: gw-creds
+tests:
+  - it: defaults to the akeyless/cache image pinned by digest
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: akeyless/cache:8.10.4@sha256:72d2e6f5008200035f9d8304d560cad727dea2e2982266c19b4a8148989e9264
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: keeps the default image and the 1001 user under strictSecurityPolicy
+    set:
+      strictSecurityPolicy.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: akeyless/cache:8.10.4@sha256:72d2e6f5008200035f9d8304d560cad727dea2e2982266c19b4a8148989e9264
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 1001
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1001
+
+  - it: keeps fsGroup 1000 by default, the gid of the image's redis group
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1000
+
+  - it: an image override replaces the default
+    set:
+      globalConfig.clusterCache.image:
+        repository: public.ecr.aws/docker/library/redis
+        tag: 8.6.6-alpine
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: public.ecr.aws/docker/library/redis:8.6.6-alpine
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: an image override keeps its own pull policy
+    set:
+      globalConfig.clusterCache.image:
+        repository: registry.example.com/redis
+        tag: 8.10.4
+        imagePullPolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/redis:8.10.4
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+
+  - it: an image override without a tag fails the render
+    set:
+      globalConfig.clusterCache.image:
+        repository: registry.example.com/redis
+    asserts:
+      - failedTemplate:
+          errorMessage: A valid .Values.globalConfig.clusterCache.image.tag entry required!

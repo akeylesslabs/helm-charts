@@ -18,6 +18,9 @@ sshConfig:
   service:
     type: ClusterIP
 
+redisStorage:
+  enabled: true
+
 extraObjects:
   - apiVersion: v1
     kind: ConfigMap
