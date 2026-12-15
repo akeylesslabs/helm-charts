@@ -18,12 +18,12 @@ jobs:
         repositories: helm-charts,akeyless-k8s-manifests
 
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         token: ${{ steps.akeyless-ci.outputs.token }}
 
     - name: Checkout Manifests Repo
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         repository: akeylesslabs/akeyless-k8s-manifests
         token: ${{ steps.akeyless-ci.outputs.token }}
