@@ -102,14 +102,17 @@
       "properties": {
         "url": {
           "type": "string",
-          "minLength": 1,
-          "description": "Base URL of the Akeyless Gateway API v2. The gateway serves v2 on two ports under different prefixes, and both are valid: PORT 8000 under /api/v2 (the main service, reverse-proxied) and PORT 8080 under /v2 (the internal service, direct). In cluster, prefer the main service: http://<gateway>.<namespace>.svc.cluster.local:8000/api/v2. A bare origin is rejected here because on port 8000 it fails quietly: the reachability probe passes and the first session fails. No pattern can check the prefix against the port, so the runtime probe is the real enforcement.",
-          "pattern": "^https?://.+/v2$"
+          "description": "Base URL of the Akeyless Gateway API v2. Required unless fromGatewayChart is true, where empty takes the address the gateway chart derives and a set value overrides it. The gateway serves v2 on two ports under different prefixes, and both are valid: PORT 8000 under /api/v2 (the main service, reverse-proxied) and PORT 8080 under /v2 (the internal service, direct). In cluster, prefer the main service: http://<gateway>.<namespace>.svc.cluster.local:8000/api/v2. A bare origin is rejected here because on port 8000 it fails quietly: the reachability probe passes and the first session fails. No pattern can check the prefix against the port, so the runtime probe is the real enforcement.",
+          "pattern": "^$|^https?://.+/v2$"
         },
         "configUrl": {
           "type": "string",
           "pattern": "^$|^https?://[^/]+/?$",
-          "description": "The gateway configuration origin, scheme host and port with no path, for example https://<gateway>.<namespace>.svc.cluster.local:8000. With guacd enabled, its certificate store is handed to guacd so a desktop certificate its authorities issued validates. Empty leaves guacd with its system roots alone."
+          "description": "The gateway configuration origin, scheme host and port with no path, for example https://<gateway>.<namespace>.svc.cluster.local:8000. With guacd enabled, its certificate store is handed to guacd so a desktop certificate its authorities issued validates. Empty leaves guacd with its system roots alone. With fromGatewayChart true, empty takes the address the gateway chart derives."
+        },
+        "fromGatewayChart": {
+          "type": "boolean",
+          "description": "Set by the akeyless-gateway chart when it bundles this one. It publishes the gateway addresses it derives from its own Service in a ConfigMap, and an empty url or configUrl is read from there. Leave it false for a standalone install."
         },
         "caBundle": {
           "type": "object",
@@ -141,7 +144,6 @@
         }
       },
       "required": [
-        "url",
         "caBundle"
       ]
     },
@@ -233,6 +235,18 @@
         "caPublicKey": {
           "type": "string"
         },
+        "extraArgs": {
+          "type": "string",
+          "maxLength": 16384,
+          "description": "Extra SSH arguments for every SSH session whose launch passes none, as SSH_EXTRA_ARGS did on the previous bastion. Arguments a launch passes replace them whole. Empty renders nothing."
+        },
+        "allowAgentForwarding": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Serves a session that asks an agent holding the brokered key, as the previous bastion did. Null renders nothing and leaves forwarding off."
+        },
         "hostKey": {
           "type": "object",
           "additionalProperties": false,
@@ -290,15 +304,11 @@
             ]
           },
           "then": {
-            "required": [
-              "caPublicKey"
-            ],
             "properties": {
               "caPublicKey": {
                 "type": "string",
-                "minLength": 1,
-                "description": "The SSH gate refuses to start without the cert-issuer CA public key, so enabling it without one would render a pod that cannot serve.",
-                "pattern": "^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) "
+                "description": "The cert-issuer CA public key. Empty is allowed: the SSH gate is then not served and Portal sessions are unaffected. A key that is set must be a public key line.",
+                "pattern": "^$|^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) "
               }
             }
           }
@@ -512,14 +522,32 @@
           "type": "boolean"
         },
         "captureKeystrokes": {
-          "type": "boolean",
+          "type": [
+            "boolean",
+            "null"
+          ],
           "description": "Adds the keys typed for each line, including what a terminal hid. Off unless a reviewed policy needs it."
         },
         "captureOutput": {
-          "type": "boolean"
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Keeps output lines and browser desktops. Null follows the gateway, or the process default (on)."
         },
         "masking": {
-          "type": "boolean"
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Applies the built-in secret rules. Null follows the gateway, or the process default (on)."
+        },
+        "hideNotification": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Hides the recording notice and the AUDITED badge, keystroke capture included. Null follows the gateway's hide setting, or the process default (shown)."
         },
         "consolidationBudgetMiB": {
           "type": "integer",
@@ -1296,6 +1324,40 @@
             "required": [
               "enabled"
             ]
+          }
+        }
+      }
+    },
+    {
+      "description": "A standalone install names its gateway. Only the gateway chart, which publishes the address it derived, may leave gateway.url empty.",
+      "if": {
+        "properties": {
+          "gateway": {
+            "properties": {
+              "fromGatewayChart": {
+                "const": true
+              }
+            },
+            "required": [
+              "fromGatewayChart"
+            ]
+          }
+        },
+        "required": [
+          "gateway"
+        ]
+      },
+      "else": {
+        "properties": {
+          "gateway": {
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "minLength": 1
+              }
+            }
           }
         }
       }

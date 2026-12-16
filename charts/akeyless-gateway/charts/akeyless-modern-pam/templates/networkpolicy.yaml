@@ -24,7 +24,7 @@ spec:
     - ports:
         - port: {{ .Values.control.port }}
           protocol: TCP
-        {{- if .Values.ssh.enabled }}
+        {{- if (include "sra.sshServed" $) }}
         - port: {{ .Values.ssh.port }}
           protocol: TCP
         {{- end }}

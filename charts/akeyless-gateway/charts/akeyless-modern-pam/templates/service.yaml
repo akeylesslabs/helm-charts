@@ -14,7 +14,7 @@
 {{- $internal := list (dict "name" "control" "port" .Values.control.port "nodePort" .Values.control.service.nodePort) -}}
 {{- if .Values.web.enabled }}{{ $internal = append $internal (dict "name" (include "sra.webPortName" .) "port" .Values.web.port "nodePort" .Values.control.service.webNodePort) }}{{ end }}
 {{ include "sra.service" (dict "root" . "name" (include "sra.fullname" .) "ports" $internal "exposure" .Values.control.service) }}
-{{- if .Values.ssh.enabled }}
+{{- if (include "sra.sshServed" $) }}
 ---
 {{ include "sra.service" (dict "root" . "name" (include "sra.sshServiceName" .) "ports" (list (dict "name" "ssh" "port" (include "sra.sshServicePort" .) "nodePort" .Values.ssh.service.nodePort)) "exposure" .Values.ssh.service) }}
 {{- end }}

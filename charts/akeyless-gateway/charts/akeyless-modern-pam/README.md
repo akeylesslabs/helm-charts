@@ -41,6 +41,9 @@ identity's access key under the key `accessKey` (`broker.accessKeyKey` renames i
 or one without that key, keeps the pod from starting. The identity is an API key identity, and registering
 this bastion with the platform needs the gateway's `sra_config` grant for it, which its admin permission covers.
 See [Registration with the platform](https://github.com/akeylesslabs/modern-pam/blob/main/docs/migration/v1-to-v2.md#registration-with-the-platform).
+The identity's role also needs read on every target a database dynamic secret is linked to (a target rule with
+read), because the bastion takes that secret's TLS from its target. Without it such a session is refused with
+`AKL-CNFG-004-01`.
 
 **The gateway scheme.** The example URL is `https` because the scheme follows the gateway's TLS setting, and plain
 HTTP to a TLS gateway fails the first check and the pod crash-loops, see
@@ -72,7 +75,9 @@ helm install pam oci://ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pa
   --set ssh.knownHosts.allowUnverifiedNonProduction=true
 ```
 
-The schema refuses `ssh.enabled=true` without a `ssh.caPublicKey` that starts with a key type, such as `ssh-rsa `.
+Without `ssh.caPublicKey` the bastion serves no CLI connects (SSH, database and Kubernetes through `akeyless connect`), and Portal browser sessions work when `web.enabled` is true. Set it to your gateway's SSH certificate issuer public key to turn CLI connects on. Until then `akeyless connect` is refused with `AKL-CNFG-004-13`, which names this setting. With `ssh.enabled=true` and no key the chart publishes no SSH port, Service or host key, and the `ssh.service` settings take effect only once the key is set.
+
+A key that is set must start with a key type, such as `ssh-rsa `, or the schema refuses it.
 The SSH Service is `ClusterIP`, so forward its port to your machine and leave the command running:
 
 ```bash
@@ -106,6 +111,13 @@ cannot tell them apart. On port 8000 a wrong base fails quietly: the reachabilit
 session fails. A bare origin with no `/v2` is refused for the same reason. Run `modern-pam doctor` or `modern-pam
 preflight` in the container after changing the URL.
 
+**Bundled in the gateway chart, both addresses are found for you.** The akeyless-gateway chart sets
+`gateway.fromGatewayChart` and publishes its own Service's address in the ConfigMap `<release>-pam-gateway`, with
+its `fullnameOverride`, `nameOverride`, cluster domain, Service port and TLS setting applied, which a subchart
+cannot see. An empty `gateway.url` or `gateway.configUrl` is then read from that ConfigMap when the pod starts,
+and each one you set wins over it. The pod reads it only at start, so after the gateway's name or namespace
+changes, restart this Deployment. A standalone install still needs `gateway.url`.
+
 Set `gateway.configUrl` to the gateway's configuration origin (for example
 `https://<gateway>.<ns>.svc.cluster.local:8000`) so the gateway's certificate store reaches guacd, which a
 browser desktop with a TLS certificate needs, and so browser desktops open on the keyboard layout set with
@@ -117,9 +129,9 @@ the US layout.
 
 ## What the schema refuses
 
-Besides the three required values and unknown keys, the schema refuses a port outside the valid range, an
-unknown log level, a malformed duration, a gateway URL that does not end in the API path, enabling the SSH gate
-without a certificate-issuer CA public key, and any block the templates read set to `null` (a values file
+Besides the three required values (`gateway.url` only for a standalone install) and unknown keys, the schema refuses a port outside the valid range, an
+unknown log level, a malformed duration, a gateway URL that does not end in the API path, a CA public key that
+does not start with a key type, and any block the templates read set to `null` (a values file
 deletes a key rather than emptying it). It also refuses combinations that would render something other than what
 the values say:
 
@@ -179,6 +191,7 @@ setting is refused through `extraEnv`.
 optional. The chart mounts it whenever either is on, unless `ssh.knownHosts.allowUnverifiedNonProduction` turns
 checking off. It is generated empty by default, and the pod starts either way. Empty is a strict policy, not a
 missing one: every SSH target is refused until its key, or an authority that signed its host certificate, is listed.
+A file with a line that does not parse is refused whole: the bastion stops at start with `AKL-CNFG-004-12` and names the line, never the key.
 
 | Setting | What happens on connect |
 |---|---|
@@ -203,6 +216,30 @@ control. It must never be true for production. The value is its own acknowledgem
 notes print a warning. It is refused beside listed keys, because a listed key wins over it and checking would stay
 on, and the variables behind it are refused through `extraEnv`.
 
+## SSH agent forwarding
+
+`ssh.allowAgentForwarding: true` lets a session that asks with `akeyless connect --ssh-extra-args=-A` hop on from
+the target with the brokered key, as the previous bastion did. A client's own `ssh -A` is answered false. The bastion serves the target an agent
+holding the key, and the key never leaves the bastion. A password login is not forwarded, and neither is a
+certificate whose issuer left out `permit-agent-forwarding`. The target's sshd must allow forwarding too. While the
+session is open, root on the target, and on any host further along the chain, can sign with the key, which is why
+it is off by default. Left unset, the variable is not rendered. `MODERN_PAM_SSH_ALLOW_AGENT_FORWARDING` is refused through `extraEnv`, so the value is the only way in.
+It applies to browser SSH too, so the value renders whenever the SSH gate or the web console is on.
+
+## SSH extra arguments and keepalive
+
+`ssh.extraArgs` is the previous bastion's `SSH_EXTRA_ARGS`: SSH options for every session whose launch passes none,
+`akeyless connect` without `--ssh-extra-args` and browser SSH alike. A launch's own arguments replace it whole. The
+bastion applies the options it can map to its own target connection, a command, the terminal, algorithms,
+ServerAlive, SetEnv and agent forwarding among them, and names the rest once in a startup warning and to each user.
+Options that reach another host, run on the bastion, change the host key policy or forward ports are refused. It is a
+default, not a floor: any arguments a user passes replace all of it, so it cannot enforce hardening. An `-A`
+here still needs `ssh.allowAgentForwarding`. Arguments ssh would reject stop the pod from starting. Empty renders
+nothing, and `MODERN_PAM_SSH_EXTRA_ARGS` is refused through `extraEnv`.
+
+The target connection's keepalive defaults to the previous bastion's, every 120 seconds and closed after 2 misses.
+Set `MODERN_PAM_SSH_SERVER_ALIVE_INTERVAL` and `MODERN_PAM_SSH_SERVER_ALIVE_COUNT_MAX` through `extraEnv` to change it.
+
 ## Ports and who reaches them
 
 Two Services. The internal one carries the control API and the web console as two named ports, closed to the
@@ -212,7 +249,7 @@ cluster by default. The SSH gate has its own, because it is the port users outsi
 |---|---|---|---|
 | `<release>-akeyless-modern-pam` | `control` 9900 | Control API: `POST /v1/connect`, `POST /v1/prepare`, `/healthz`, `/readyz` | Inside the cluster. The gateway calls it |
 | `<release>-akeyless-modern-pam` | `web` 8888 | Web console, when enabled | The gateway in cluster, or browsers through the `ingress` block |
-| `<release>-akeyless-modern-pam-ssh` | `ssh.service.port`, 2222 by default, to the container's 2222 | SSH gate, when enabled | Wherever clients are, usually outside |
+| `<release>-akeyless-modern-pam-ssh` | `ssh.service.port`, 2222 by default, to the container's 2222 | SSH gate, when enabled with a CA key | Wherever clients are, usually outside |
 | none | 4822 | Remote-desktop engine | This Pod only |
 
 The gateway reaches the control API at `http://<release>-akeyless-modern-pam.<namespace>.svc.cluster.local:9900`
@@ -414,11 +451,17 @@ recording:
   `s3.secretAccessKeyKey` and, for a temporary credential set only, `s3.sessionTokenKey`. A key rotated in the
   Secret is used without a restart, because the process rereads the mounted files once what it read is five
   minutes old.
-- `captureKeystrokes` is off by default, and keys include what a terminal hid, so enable it only under a
-  reviewed policy. `captureOutput: false` keeps commands and markers and records no browser desktop.
-  `masking: false` turns the built-in rules off.
+- `captureKeystrokes`, `captureOutput`, `masking`, `maskPatterns` and `hideNotification` can also be set on the gateway, in its
+  remote access settings, and sessions launched after a change there follow it with no restart. Left unset (null), and for
+  `maskPatterns` empty, a value renders nothing and the setting follows the gateway, or the default when the
+  gateway holds none. Set here, an explicit `false` included, it keeps this value whatever the gateway holds, and
+  the bastion reports it to the gateway so the console shows it read only. The console does not yet do so for
+  `hideNotification`: a change there has no effect and the bastion logs a warning.
+- Keystrokes are off by default, and keys include what a terminal hid, so turn them on only under a reviewed
+  policy. Output off keeps commands and markers and records no browser desktop. Masking off turns the built-in
+  rules off.
 - `maskPatterns` adds RE2 patterns, one per entry. A pattern that does not compile stops the pod with
-  `AKL-CNFG-004-10`. The schema refuses an entry that starts with `#` or has whitespace at either end, because
+  `AKL-CNFG-004-10`, and so does one that compiles to more than 4096 instructions or a list over 32768 in all. The schema refuses an entry that starts with `#` or has whitespace at either end, because
   the process reads entries as lines and would drop or trim it silently.
 - `s3.proxy.url` sends the upload through an outbound proxy, for a network that reaches S3 only through one:
   `http://host:port` or `https://host:port`, refused by the schema with credentials, a path or a query in it.

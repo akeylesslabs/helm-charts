@@ -5,7 +5,7 @@ Check that it started:
   kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "sra.fullname" . }}
 
 {{- $ingress := default (dict) .Values.ingress }}
-{{- if .Values.ssh.enabled }}
+{{- if (include "sra.sshServed" $) }}
 The SSH gate has its own Service, so reaching it does not publish the internal one:
 {{- else }}
 Services:
@@ -14,7 +14,7 @@ Services:
 {{- if .Values.web.enabled }}
   {{ include "sra.fullname" . }} {{ .Values.web.port }}/{{ .Values.control.service.type }} - browser sessions{{ if $ingress.enabled }}, published through the Ingress below{{ else if eq .Values.control.service.type "ClusterIP" }}, in cluster only{{ end }}{{ if eq .Values.control.service.type "NodePort" }}, node port {{ .Values.control.service.webNodePort }}{{ end }}
 {{- end }}
-{{- if .Values.ssh.enabled }}
+{{- if (include "sra.sshServed" $) }}
   {{ include "sra.sshServiceName" . }} {{ include "sra.sshServicePort" . }}/{{ .Values.ssh.service.type }} - SSH connections{{ if eq .Values.ssh.service.type "ClusterIP" }}, in cluster only, so no client outside can connect yet{{ else }}, clients dial {{ include "sra.sshExternalPort" . }}{{ end }}
 {{- if and (eq .Values.ssh.service.type "LoadBalancer") (not .Values.ssh.service.loadBalancerSourceRanges) }}
   This Service is a LoadBalancer with no source range, so the SSH gate is open to any address the load balancer
@@ -96,7 +96,7 @@ TARGET HOST KEYS ARE NOT CHECKED - NOT FOR PRODUCTION
   control. Use this for evaluation only. To check host keys, set
   ssh.knownHosts.entries and remove the switch.
 {{ end }}
-{{- if and .Values.ssh.enabled (not .Values.ssh.hostKey.existingSecret) }}
+{{- if and (include "sra.sshServed" $) (not .Values.ssh.hostKey.existingSecret) }}
 {{- $hostKey := include "sra.hostKeySecretName" . }}
 {{- with include "sra.adoptedHostKeySecret" . }}
 Copied the SSH host key from secret {{ . }}, which this release made under the
@@ -111,4 +111,7 @@ Back up secret {{ $hostKey }} - it is this server's SSH identity.
 {{- if not .Values.ssh.enabled }}
 SSH connections are turned off. To enable, set ssh.enabled=true and
 ssh.caPublicKey to your certificate issuer's public key.
+{{ else if not (include "sra.sshServed" $) }}
+Without ssh.caPublicKey the bastion serves no CLI connects (SSH, database and Kubernetes through akeyless connect), and Portal browser sessions work when web.enabled is true. Set it to your gateway's SSH certificate issuer public key to turn CLI connects on. Until then akeyless connect is refused with AKL-CNFG-004-13, which names this setting.
+The ssh.service settings (type, ports, source ranges, annotations) take effect only once the key is set, and are checked then. A port carried over from the current bastion's sshConfig.service.port is still checked now, because it is copied into ssh.service.port.
 {{ end }}

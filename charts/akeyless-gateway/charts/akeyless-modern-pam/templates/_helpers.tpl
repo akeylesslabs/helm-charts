@@ -1,13 +1,19 @@
+{{/*
+The name objects get when nothing overrides it. Fixed rather than .Chart.Name, which is the
+alias when a parent chart bundles this one under another name, and an alias may not be DNS-1123.
+*/}}
+{{- define "sra.defaultName" -}}akeyless-modern-pam{{- end -}}
+
 {{/* Chart name, overridable. */}}
 {{- define "sra.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- default (include "sra.defaultName" .) .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{- define "sra.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- include "sra.releaseScopedName" (dict "release" .Release.Name "name" (default .Chart.Name .Values.nameOverride)) -}}
+{{- include "sra.releaseScopedName" (dict "release" .Release.Name "name" (default (include "sra.defaultName" .) .Values.nameOverride)) -}}
 {{- end -}}
 {{- end -}}
 
@@ -75,7 +81,7 @@ rename and later upgrades never search again. It must carry this release's insta
 and hold the key, so another release's Secret that happens to match the name is never taken.
 */}}
 {{- define "sra.adoptedHostKeySecret" -}}
-{{- if and .Values.ssh.enabled (not .Values.ssh.hostKey.existingSecret) -}}
+{{- if and (include "sra.sshServed" $) (not .Values.ssh.hostKey.existingSecret) -}}
 {{- $current := include "sra.hostKeySecretName" . -}}
 {{- $picked := "" -}}
 {{- if not (include "sra.lookupSecret" (dict "root" . "name" $current) | fromJson) -}}
@@ -118,11 +124,20 @@ at install. Refused here instead, naming the longest release name this chart's n
 {{- if .Values.fullnameOverride -}}
 {{- fail (printf "fullnameOverride makes the Service name %s %d characters, past the %d Kubernetes allows. Use a fullnameOverride of at most %d characters." $longest (len $longest) $limit (sub $limit (sub (len $longest) (len (include "sra.fullname" .))))) -}}
 {{- else -}}
-{{- $name := default .Chart.Name .Values.nameOverride -}}
+{{- $name := default (include "sra.defaultName" .) .Values.nameOverride -}}
 {{- $budget := sub $limit (len (printf "-%s-ssh" $name)) -}}
 {{- fail (printf "the release name %s is %d characters, which makes the Service name %s %d characters, past the %d Kubernetes allows. With the name %s a release name may be at most %d characters." .Release.Name (len .Release.Name) $longest (len $longest) $limit $name $budget) -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+The SSH gate is served only with a CA public key, which the binary treats as its on switch.
+Every template that publishes or mounts for the gate asks this, so ssh.enabled without a key
+renders no SSH port, Service or host key, and Portal sessions are unaffected.
+*/}}
+{{- define "sra.sshServed" -}}
+{{- if and .Values.ssh.enabled .Values.ssh.caPublicKey -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -133,7 +148,7 @@ control API's.
 {{- define "sra.validatePorts" -}}
 {{- $seen := dict (toString .Values.control.port) "control.port" -}}
 {{- $gates := list -}}
-{{- if .Values.ssh.enabled }}{{ $gates = append $gates (list "ssh.port" .Values.ssh.port) }}{{ end -}}
+{{- if (include "sra.sshServed" $) }}{{ $gates = append $gates (list "ssh.port" .Values.ssh.port) }}{{ end -}}
 {{- if .Values.web.enabled }}{{ $gates = append $gates (list "web.port" .Values.web.port) }}{{ end -}}
 {{- if .Values.guacd.enabled }}{{ $gates = append $gates (list "guacd.port" .Values.guacd.port) }}{{ end -}}
 {{- range $gates -}}
@@ -171,7 +186,7 @@ answers. The switch drops the file because the binary lets a configured file
 win over it, so a mounted one would leave checking on.
 */}}
 {{- define "sra.dialsTargets" -}}
-{{- if or .Values.web.enabled .Values.ssh.enabled -}}true{{- end -}}
+{{- if or .Values.web.enabled (include "sra.sshServed" $) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "sra.needsKnownHosts" -}}
@@ -195,7 +210,42 @@ The volume the gateway certificate store reaches guacd through. Both containers
 name the file by the same path, so it is defined once here.
 */}}
 {{- define "sra.guacdTrust" -}}
-{{- if and .Values.guacd.enabled .Values.gateway.configUrl -}}true{{- end -}}
+{{- if and .Values.guacd.enabled (include "sra.hasGatewayConfigUrl" .) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Bundled in the gateway chart, this chart cannot name the gateway's Service: the gateway's
+fullnameOverride and nameOverride are the parent's values, which a subchart never sees. The
+parent derives both addresses with its own naming rules and publishes them in a ConfigMap
+under this name. It depends on the release name alone, which both charts share. Not cut to
+63 characters: a ConfigMap name may run to 253, and a cut would merge long release names.
+*/}}
+{{- define "sra.gatewayAddressConfigMapName" -}}
+{{- printf "%s-pam-gateway" .Release.Name -}}
+{{- end -}}
+
+{{- define "sra.gatewayAddressUrlKey" -}}url{{- end -}}
+
+{{- define "sra.gatewayAddressConfigUrlKey" -}}configUrl{{- end -}}
+
+{{- define "sra.hasGatewayConfigUrl" -}}
+{{- if or .Values.gateway.configUrl .Values.gateway.fromGatewayChart -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The value of a gateway address variable: the chart value when set, which always wins, else
+the key in the gateway chart's ConfigMap. Not optional, so a missing ConfigMap or key shows
+as CreateContainerConfigError on the pod. Arguments: root, value, key.
+*/}}
+{{- define "sra.gatewayAddressEnv" -}}
+{{- if or .value (not .root.Values.gateway.fromGatewayChart) -}}
+value: {{ .value | quote }}
+{{- else -}}
+valueFrom:
+  configMapKeyRef:
+    name: {{ include "sra.gatewayAddressConfigMapName" .root }}
+    key: {{ .key }}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -463,7 +513,7 @@ entry, and extraEnv is rendered last, so a collision silently overrides the
 chart's own value rather than being rejected.
 */}}
 {{- define "sra.managedEnvNames" -}}
-MODERN_PAM_LOG_LEVEL=logLevel MODERN_PAM_DEFAULT_SESSION_TTL=defaultSessionTTL MODERN_PAM_AUTH_MODE MODERN_PAM_GATEWAY_URL=gateway.url MODERN_PAM_BROKER_ACCESS_ID=broker.accessId MODERN_PAM_BROKER_ACCESS_KEY=broker.existingSecret MODERN_PAM_ALLOW_IN_PROCESS_BROKER=broker.allowInProcessNonProduction MODERN_PAM_CA_BUNDLE_FILE=gateway.caBundle.existingSecret MODERN_PAM_CONTROL_ADDR=control.port MODERN_PAM_SSH_ADDR=ssh.port MODERN_PAM_SSH_EXTERNAL_PORT=ssh.externalPort MODERN_PAM_SSH_CA_PUBLIC_KEY=ssh.caPublicKey MODERN_PAM_SSH_HOST_KEY_FILE=ssh.hostKey MODERN_PAM_SSH_KNOWN_HOSTS_FILE=ssh.knownHosts MODERN_PAM_SSH_TARGET_INSECURE_HOST_KEY=ssh.knownHosts.allowUnverifiedNonProduction MODERN_PAM_ALLOW_INSECURE_TARGET_HOST_KEY=ssh.knownHosts.allowUnverifiedNonProduction MODERN_PAM_WEB_ADDR=web.port MODERN_PAM_WEB_ALLOWED_ORIGINS=web.allowedOrigins MODERN_PAM_GUACD_ADDR=guacd.port MODERN_PAM_GATEWAY_CONFIG_URL=gateway.configUrl MODERN_PAM_GUACD_TRUST_BUNDLE_FILE MODERN_PAM_RECORDING_ENABLED=recording.enabled MODERN_PAM_RECORDING_CAPTURE_KEYSTROKES=recording.captureKeystrokes MODERN_PAM_RECORDING_CAPTURE_OUTPUT=recording.captureOutput MODERN_PAM_RECORDING_MASKING=recording.masking MODERN_PAM_RECORDING_MASK_PATTERNS=recording.maskPatterns MODERN_PAM_RECORDING_CONSOLIDATION_BUDGET_MIB=recording.consolidationBudgetMiB MODERN_PAM_RECORDING_QUEUED_OUTPUT_MIB=recording.queuedOutputMiB MODERN_PAM_RECORDING_S3_BUCKET=recording.s3.bucket MODERN_PAM_RECORDING_S3_REGION=recording.s3.region MODERN_PAM_RECORDING_S3_KEY_PREFIX=recording.s3.keyPrefix MODERN_PAM_RECORDING_S3_ACCESS_KEY_ID_FILE=recording.s3.existingSecret MODERN_PAM_RECORDING_S3_SECRET_ACCESS_KEY_FILE=recording.s3.existingSecret MODERN_PAM_RECORDING_S3_SESSION_TOKEN_FILE=recording.s3.sessionTokenKey MODERN_PAM_RECORDING_S3_PROXY_URL=recording.s3.proxy.url MODERN_PAM_RECORDING_S3_PROXY_USERNAME_FILE=recording.s3.proxy.existingSecret MODERN_PAM_RECORDING_S3_PROXY_PASSWORD_FILE=recording.s3.proxy.existingSecret MODERN_PAM_RECORDING_AZURE_ACCOUNT=recording.azure.account MODERN_PAM_RECORDING_AZURE_CONTAINER=recording.azure.container MODERN_PAM_RECORDING_AZURE_KEY_PREFIX=recording.azure.keyPrefix MODERN_PAM_RECORDING_AZURE_CLIENT_ID=recording.azure.clientId MODERN_PAM_RECORDING_AZURE_CREDENTIAL_ITEM=recording.azure.credentialItem MODERN_PAM_RECORDING_AZURE_ENDPOINT=recording.azure.endpoint MODERN_PAM_RECORDING_AZURE_PROXY_URL=recording.azure.proxy.url MODERN_PAM_RECORDING_AZURE_PROXY_USERNAME_FILE=recording.azure.proxy.existingSecret MODERN_PAM_RECORDING_AZURE_PROXY_PASSWORD_FILE=recording.azure.proxy.existingSecret
+MODERN_PAM_LOG_LEVEL=logLevel MODERN_PAM_DEFAULT_SESSION_TTL=defaultSessionTTL MODERN_PAM_AUTH_MODE MODERN_PAM_GATEWAY_URL=gateway.url MODERN_PAM_BROKER_ACCESS_ID=broker.accessId MODERN_PAM_BROKER_ACCESS_KEY=broker.existingSecret MODERN_PAM_ALLOW_IN_PROCESS_BROKER=broker.allowInProcessNonProduction MODERN_PAM_CA_BUNDLE_FILE=gateway.caBundle.existingSecret MODERN_PAM_CONTROL_ADDR=control.port MODERN_PAM_SSH_ADDR=ssh.port MODERN_PAM_SSH_EXTERNAL_PORT=ssh.externalPort MODERN_PAM_SSH_CA_PUBLIC_KEY=ssh.caPublicKey MODERN_PAM_SSH_HOST_KEY_FILE=ssh.hostKey MODERN_PAM_SSH_ALLOW_AGENT_FORWARDING=ssh.allowAgentForwarding MODERN_PAM_SSH_EXTRA_ARGS=ssh.extraArgs MODERN_PAM_SSH_KNOWN_HOSTS_FILE=ssh.knownHosts MODERN_PAM_SSH_TARGET_INSECURE_HOST_KEY=ssh.knownHosts.allowUnverifiedNonProduction MODERN_PAM_ALLOW_INSECURE_TARGET_HOST_KEY=ssh.knownHosts.allowUnverifiedNonProduction MODERN_PAM_WEB_ADDR=web.port MODERN_PAM_WEB_ALLOWED_ORIGINS=web.allowedOrigins MODERN_PAM_GUACD_ADDR=guacd.port MODERN_PAM_GATEWAY_CONFIG_URL=gateway.configUrl MODERN_PAM_GUACD_TRUST_BUNDLE_FILE MODERN_PAM_RECORDING_ENABLED=recording.enabled MODERN_PAM_RECORDING_CAPTURE_KEYSTROKES=recording.captureKeystrokes MODERN_PAM_RECORDING_CAPTURE_OUTPUT=recording.captureOutput MODERN_PAM_RECORDING_MASKING=recording.masking MODERN_PAM_RECORDING_HIDE_NOTIFICATION=recording.hideNotification MODERN_PAM_RECORDING_MASK_PATTERNS=recording.maskPatterns MODERN_PAM_RECORDING_CONSOLIDATION_BUDGET_MIB=recording.consolidationBudgetMiB MODERN_PAM_RECORDING_QUEUED_OUTPUT_MIB=recording.queuedOutputMiB MODERN_PAM_RECORDING_S3_BUCKET=recording.s3.bucket MODERN_PAM_RECORDING_S3_REGION=recording.s3.region MODERN_PAM_RECORDING_S3_KEY_PREFIX=recording.s3.keyPrefix MODERN_PAM_RECORDING_S3_ACCESS_KEY_ID_FILE=recording.s3.existingSecret MODERN_PAM_RECORDING_S3_SECRET_ACCESS_KEY_FILE=recording.s3.existingSecret MODERN_PAM_RECORDING_S3_SESSION_TOKEN_FILE=recording.s3.sessionTokenKey MODERN_PAM_RECORDING_S3_PROXY_URL=recording.s3.proxy.url MODERN_PAM_RECORDING_S3_PROXY_USERNAME_FILE=recording.s3.proxy.existingSecret MODERN_PAM_RECORDING_S3_PROXY_PASSWORD_FILE=recording.s3.proxy.existingSecret MODERN_PAM_RECORDING_AZURE_ACCOUNT=recording.azure.account MODERN_PAM_RECORDING_AZURE_CONTAINER=recording.azure.container MODERN_PAM_RECORDING_AZURE_KEY_PREFIX=recording.azure.keyPrefix MODERN_PAM_RECORDING_AZURE_CLIENT_ID=recording.azure.clientId MODERN_PAM_RECORDING_AZURE_CREDENTIAL_ITEM=recording.azure.credentialItem MODERN_PAM_RECORDING_AZURE_ENDPOINT=recording.azure.endpoint MODERN_PAM_RECORDING_AZURE_PROXY_URL=recording.azure.proxy.url MODERN_PAM_RECORDING_AZURE_PROXY_USERNAME_FILE=recording.azure.proxy.existingSecret MODERN_PAM_RECORDING_AZURE_PROXY_PASSWORD_FILE=recording.azure.proxy.existingSecret
 {{- end -}}
 
 {{/*

@@ -621,6 +621,11 @@ modernPam:
   enabled: false
   ## The alias would give mixed case object names, so this keeps them <release>-akeyless-modern-pam.
   nameOverride: akeyless-modern-pam
+  gateway:
+    ## Modern PAM finds this gateway by itself: the ConfigMap <release>-pam-gateway holds the address derived from
+    ## the gateway Service, with fullnameOverride, nameOverride, clusterDomain, gateway.service.port and the TLS
+    ## setting applied. Set modernPam.gateway.url or modernPam.gateway.configUrl only to override one of them.
+    fromGatewayChart: true
 
 
 ######################################################

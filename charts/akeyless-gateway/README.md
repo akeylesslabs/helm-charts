@@ -41,6 +41,10 @@ helm install gateway akeyless/akeyless-gateway
 
 Nothing changes unless you set `modernPam.enabled: true`, which defaults to `false`. See [Modern PAM](#modern-pam).
 
+The bundled Modern PAM chart is a pre-release build, version `0.12.0-dev-0979239`, packaged from an unmerged Modern
+PAM change so that this chart can prove the derived gateway address. It is not a Modern PAM release, and the
+released 0.12.x replaces it before this chart is released.
+
 ### 3.14.0: Claude Workload Identity Federation
 
 Two new values, both off by default, so the upgrade changes nothing unless you enable one. See [Claude Workload Identity Federation](#claude-workload-identity-federation).
@@ -97,9 +101,6 @@ helm install gateway akeyless/akeyless-gateway --namespace akeyless -f values.ya
 ```yaml
 modernPam:
   enabled: true
-  gateway:
-    url: http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway-service-port>/api/v2   # required
-    configUrl: http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway-service-port>     # registration and session reports need it
   broker:
     accessId: p-xxxxxxxxxxxx          # an API key identity of its own, not the gateway's
     existingSecret: akeyless-modern-pam-broker # a Secret holding that identity's key under the key accessKey
@@ -116,8 +117,8 @@ modernPam:
 | Key | What it does | Default |
 |---|---|---|
 | `enabled` | Installs Modern PAM beside the gateway | `false` |
-| `gateway.url` | The gateway's API address, ending in `/v2`. Required | none |
-| `gateway.configUrl` | The gateway's configuration address, so Modern PAM registers and reports sessions | none |
+| `gateway.url` | Overrides the gateway API address Modern PAM finds by itself. Ends in `/v2` | derived |
+| `gateway.configUrl` | Overrides the gateway configuration address, where Modern PAM registers and reports sessions | derived |
 | `gateway.wait.timeout` | How long the pod waits for the gateway before it starts | `5m` |
 | `broker.accessId` | The access id of the identity Modern PAM signs in with. Required | none |
 | `broker.existingSecret` | The Secret that holds that identity's access key. Required | none |
@@ -138,7 +139,14 @@ modernPam:
 | `extraEnv` | Extra environment variables. Settings Modern PAM manages itself are refused here | none |
 | `image.digest` | The bastion image, pinned by digest | set by the bundled chart |
 
-- **`<cluster-domain>`** is your cluster's DNS domain, `cluster.local` unless the cluster sets another one.
+- **Modern PAM finds this gateway by itself.** The chart writes the gateway Service's address to the ConfigMap
+  `<release>-pam-gateway`, as `http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway.service.port>`
+  with `/api/v2` for the API, and `https` when `globalConfig.TLSConf.enabled` is true. `<gateway-service>` is the
+  gateway's own name, so `fullnameOverride` and `nameOverride` apply, and `<cluster-domain>` is `clusterDomain`,
+  `cluster.local` by default. Modern PAM reads it when its pod starts, so after you change any of those, restart it
+  with `kubectl -n <namespace> rollout restart deployment/<release>-akeyless-modern-pam`. Set `modernPam.gateway.url`
+  or `modernPam.gateway.configUrl` only to reach the gateway another way, and each one you set wins over its derived
+  address.
 - **Three values decide whether anything works.** `modernPam.broker.allowInProcessNonProduction: true` accepts that
   this build is for evaluation, and without it the pod refuses to start. `modernPam.ssh.knownHosts.entries` lists the
   host key of every target (`ssh-keyscan -p <port> <target>`), and a target that is not listed is refused, unless
@@ -150,7 +158,8 @@ modernPam:
   alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
   list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
 - **Remote desktop certificates** are checked against the gateway's certificate store, which you fill with
-  `akeyless gateway update certificate-store`. That needs `modernPam.gateway.configUrl`.
+  `akeyless gateway update certificate-store`. Modern PAM reads it from the derived configuration address, or from
+  `modernPam.gateway.configUrl` when set.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.

@@ -2,7 +2,8 @@
 # A typo fails at `helm install` with the path that is wrong, rather than at
 # runtime with a default silently in force.
 
-# Required: gateway.url, broker.accessId and broker.existingSecret, which the schema
+# Required: gateway.url (unless the gateway chart bundles this one, see
+# gateway.fromGatewayChart), broker.accessId and broker.existingSecret, which the schema
 # refuses an install without, and broker.allowInProcessNonProduction set to true,
 # without which the bastion refuses to start. That last one stays required until the
 # broker runs as its own process, and it is for non-production use only.
@@ -33,7 +34,7 @@ image:
   # precedence over tag, and the rendered reference switches from
   # repository:tag to repository@digest. A released chart carries the digest
   # its release signed here, so a tag set on it needs this emptied as well.
-  digest: "sha256:6f021df3679e9ceefa0b0a941a9727e8ca3cc043f4ef0b0cb87bcd59aa12f4d1"
+  digest: ""
   pullPolicy: IfNotPresent
 
 # Off by default. When on it allows one voluntary disruption, so a node drain can evict the single pod.
@@ -60,7 +61,9 @@ logLevel: info
 defaultSessionTTL: 8h
 
 gateway:
-  # Required. The Akeyless Gateway API v2 base. The gateway serves v2 on two
+  # Required for a standalone install. Bundled in the gateway chart, empty takes the
+  # address that chart derives from its own Service, and a value here overrides it.
+  # The Akeyless Gateway API v2 base. The gateway serves v2 on two
   # ports under different prefixes and both work: port 8000 under /api/v2, and
   # port 8080 under /v2. In cluster prefer the first, because the service that
   # exposes 8080 is only created when the previous-generation bastion subtree is
@@ -75,8 +78,15 @@ gateway:
   # certificate they issued validates, and browser desktops open on the keyboard
   # layout the gateway's remote-access settings name. The broker identity needs
   # the gateway's sra_config grant for all of it. Empty leaves the bastion
-  # unregistered and guacd with its system roots and the US layout.
+  # unregistered and guacd with its system roots and the US layout. Bundled in the
+  # gateway chart, empty takes the origin that chart derives, and a value overrides it.
   configUrl: ""
+  # Set to true by the akeyless-gateway chart when it bundles this one. That chart
+  # publishes the gateway addresses it derives, with its own name overrides applied, in
+  # a ConfigMap named <release>-pam-gateway, and an empty url or configUrl is read from
+  # there when the pod starts. The pod reads it only then, so after a change to the
+  # gateway's name, namespace or cluster domain, restart this Deployment.
+  fromGatewayChart: false
   # Additive private-CA trust for outbound TLS. The file form is the only one
   # offered: an inline PEM would travel through a values file and past the
   # unified chart's plaintext-secret check, which matches on names containing
@@ -138,7 +148,7 @@ control:
   publishToUntrustedNetworks: false
 
 ssh:
-  # The gate refuses to start without a CA public key, so it is opt-in.
+  # Opt-in. The gate is served only with a CA public key, see caPublicKey below.
   enabled: false
   port: 2222
   # The only port that has to answer clients outside the cluster, and the only
@@ -170,8 +180,22 @@ ssh:
   # answers on a different port, because a wrong value here sends every client
   # to a port that is not listening.
   externalPort: 0
-  # The Gateway SSH cert-issuer CA public key, as an authorized_keys line.
+  # The Gateway SSH cert-issuer CA public key, as an authorized_keys line. Empty is allowed: no SSH
+  # port, Service or host key is published, CLI connects are off, and Portal sessions work.
   caPublicKey: ""
+  # Lets a session that asks for agent forwarding with --ssh-extra-args=-A hop
+  # on from the target with the brokered key, which the bastion serves as an
+  # agent and never hands over. A client's own ssh -A is answered false. While the session is open, root on
+  # any host in the chain can sign with that key. Left unset (null), the variable
+  # is not rendered and forwarding stays off. It applies to browser SSH too.
+  allowAgentForwarding: null
+  # Extra SSH arguments for every SSH session whose launch passes none, the
+  # previous bastion's SSH_EXTRA_ARGS: akeyless connect sessions that pass no
+  # --ssh-extra-args, and browser SSH sessions. Any arguments a launch passes,
+  # -a included, replace them whole, so this is a default and never a floor. Options the bastion cannot apply are named
+  # once in a startup warning, an -A in them still needs allowAgentForwarding,
+  # and arguments ssh would reject stop the pod from starting. Empty renders nothing.
+  extraArgs: ""
   hostKey:
     # Empty means the chart generates one at install time and keeps it. Set this
     # to adopt a key you already manage.
@@ -189,6 +213,8 @@ ssh:
   # ssh-keygen -lf fingerprint with one read on the target itself, over a path
   # other than the scan's, because whatever answered the scan chose the key.
   # Host keys are public, so the generated form is a ConfigMap.
+  # A file with a line that does not parse is refused whole, and the pod stops at
+  # start.
   knownHosts:
     entries: []
     existingSecret: ""
@@ -252,13 +278,22 @@ ingress:
 # and both are masked before they leave the pod.
 recording:
   enabled: false
+  # The next three, and maskPatterns, can also be set on the gateway, in its remote
+  # access settings. Left unset (null), a setting follows the gateway, or the
+  # process default when the gateway has none. Set here, it keeps this value
+  # whatever the gateway holds.
   # Adds the keys typed for each line. Off by default, because keys include what a
   # terminal hid, such as a password typed at a sudo prompt.
-  captureKeystrokes: false
-  # Keeps output lines and browser desktops. Off records commands and markers only.
-  captureOutput: true
-  # Applies the built-in secret rules.
-  masking: true
+  captureKeystrokes: null
+  # Keeps output lines and browser desktops. On by default. Off records commands
+  # and markers only.
+  captureOutput: null
+  # Applies the built-in secret rules. On by default.
+  masking: null
+  # Hides the notice a recorded session prints and the AUDITED badge on the browser
+  # desktop, database consoles and Kubernetes console. Off by default. It also wins
+  # over captureKeystrokes. Follows the gateway's hide setting when left null.
+  hideNotification: null
   # Extra RE2 patterns, one per entry. A pattern with a capture group masks only
   # that group. An invalid pattern stops the pod from starting. An entry may not
   # start with # or have whitespace at either end: the process reads the entries

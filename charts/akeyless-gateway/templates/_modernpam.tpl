@@ -31,3 +31,15 @@ the same console at once.
     value: "http://{{ include "akeyless-gateway.modernPamFullname" . }}.{{ .Release.Namespace }}.{{ include "akeyless-gateway.clusterSvcDomain" . }}:{{ $mp.web.port }}"
 {{- end }}
 {{- end -}}
+
+{{/*
+The gateway Service's in-cluster origin, named by this chart's own fullname helper so its fullnameOverride and
+nameOverride apply. Modern PAM reads it through the ConfigMap below, because a subchart never sees the parent's
+values. Port 8000 serves TLS when the gateway's TLS setting is on, so the scheme follows it.
+*/}}
+{{- define "akeyless-gateway.serviceOrigin" -}}
+{{- $scheme := ternary "https" "http" (eq (toString ((.Values.globalConfig).TLSConf | default dict).enabled) "true") -}}
+{{- printf "%s://%s.%s.%s:%v" $scheme (include "akeyless-gateway.fullname" .) .Release.Namespace (include "akeyless-gateway.clusterSvcDomain" .) .Values.gateway.service.port -}}
+{{- end -}}
+
+{{- define "akeyless-gateway.apiV2Path" -}}/api/v2{{- end -}}

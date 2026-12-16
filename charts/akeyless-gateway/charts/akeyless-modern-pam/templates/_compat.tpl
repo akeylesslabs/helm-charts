@@ -20,10 +20,10 @@ there. It changes .Values in place, and running it twice changes nothing more.
 {{- if and $svc.type (eq .Values.ssh.service.type "ClusterIP") -}}
 {{- $_ := set .Values.ssh.service "type" $svc.type -}}
 {{- end -}}
-{{- if and .Values.ssh.enabled (not (has .Values.ssh.service.type (list "ClusterIP" "NodePort" "LoadBalancer"))) -}}
+{{- if and (include "sra.sshServed" $) (not (has .Values.ssh.service.type (list "ClusterIP" "NodePort" "LoadBalancer"))) -}}
 {{- fail (printf "ssh.service.type is %q, which came from the current bastion key sshConfig.service.type. Modern PAM publishes the SSH gate as ClusterIP, NodePort or LoadBalancer." .Values.ssh.service.type) -}}
 {{- end -}}
-{{- if and .Values.ssh.enabled (eq .Values.ssh.service.type "NodePort") (not .Values.ssh.service.nodePort) -}}
+{{- if and (include "sra.sshServed" $) (eq .Values.ssh.service.type "NodePort") (not .Values.ssh.service.nodePort) -}}
 {{- fail "ssh.service.type is NodePort and ssh.service.nodePort is not set. Modern PAM needs a fixed node port, so set ssh.service.nodePort, also when the type came from the current bastion key sshConfig.service.type." -}}
 {{- end -}}
 {{- if and (hasKey $svc "port") (not (kindIs "invalid" $svc.port)) (not .Values.ssh.service.port) -}}

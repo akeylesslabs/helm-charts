@@ -1,0 +1,16 @@
+{{- /*
+The gateway addresses Modern PAM reads when modernPam.gateway.url or configUrl is empty. The name and keys come from
+the bundled chart's helpers, so the object and the references to it cannot drift apart.
+*/ -}}
+{{- if (.Values.modernPam | default dict).enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sra.gatewayAddressConfigMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "akeyless-gateway.labels" . | nindent 4 }}
+data:
+  {{ include "sra.gatewayAddressUrlKey" . }}: {{ printf "%s%s" (include "akeyless-gateway.serviceOrigin" .) (include "akeyless-gateway.apiV2Path" .) | quote }}
+  {{ include "sra.gatewayAddressConfigUrlKey" . }}: {{ include "akeyless-gateway.serviceOrigin" . | quote }}
+{{- end }}

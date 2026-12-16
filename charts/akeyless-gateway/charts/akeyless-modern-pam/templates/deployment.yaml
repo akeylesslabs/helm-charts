@@ -79,7 +79,7 @@ spec:
             readOnlyRootFilesystem: true
           env:
             - name: MODERN_PAM_GATEWAY_URL
-              value: {{ .Values.gateway.url | quote }}
+              {{- include "sra.gatewayAddressEnv" (dict "root" $ "value" .Values.gateway.url "key" (include "sra.gatewayAddressUrlKey" $)) | nindent 14 }}
             {{- if .Values.gateway.caBundle.existingSecret }}
             - name: MODERN_PAM_CA_BUNDLE_FILE
               value: "{{ include "sra.configDir" $ }}/ca-bundle.pem"
@@ -115,7 +115,7 @@ spec:
           ports:
             - name: control
               containerPort: {{ .Values.control.port }}
-            {{- if .Values.ssh.enabled }}
+            {{- if (include "sra.sshServed" $) }}
             - name: ssh
               containerPort: {{ .Values.ssh.port }}
             {{- end }}
@@ -131,7 +131,7 @@ spec:
             - name: MODERN_PAM_AUTH_MODE
               value: "broker"
             - name: MODERN_PAM_GATEWAY_URL
-              value: {{ .Values.gateway.url | quote }}
+              {{- include "sra.gatewayAddressEnv" (dict "root" $ "value" .Values.gateway.url "key" (include "sra.gatewayAddressUrlKey" $)) | nindent 14 }}
             - name: MODERN_PAM_BROKER_ACCESS_ID
               value: {{ .Values.broker.accessId | quote }}
             {{- if .Values.broker.existingSecret }}
@@ -161,7 +161,7 @@ spec:
             {{- end }}
             - name: MODERN_PAM_CONTROL_ADDR
               value: "0.0.0.0:{{ .Values.control.port }}"
-            {{- if .Values.ssh.enabled }}
+            {{- if (include "sra.sshServed" $) }}
             - name: MODERN_PAM_SSH_ADDR
               value: "0.0.0.0:{{ .Values.ssh.port }}"
             - name: MODERN_PAM_SSH_EXTERNAL_PORT
@@ -171,24 +171,35 @@ spec:
             - name: MODERN_PAM_SSH_HOST_KEY_FILE
               value: "{{ include "sra.configDir" $ }}/hostkey"
             {{- end }}
+            {{- if or (include "sra.sshServed" $) .Values.web.enabled }}
+            {{- /* Both SSH engines read these: the CLI gate and browser SSH. */}}
+            {{- if not (kindIs "invalid" .Values.ssh.allowAgentForwarding) }}
+            - name: MODERN_PAM_SSH_ALLOW_AGENT_FORWARDING
+              value: {{ .Values.ssh.allowAgentForwarding | quote }}
+            {{- end }}
+            {{- if .Values.ssh.extraArgs }}
+            - name: MODERN_PAM_SSH_EXTRA_ARGS
+              value: {{ .Values.ssh.extraArgs | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.web.enabled }}
             - name: MODERN_PAM_WEB_ADDR
               value: "0.0.0.0:{{ .Values.web.port }}"
             - name: MODERN_PAM_WEB_ALLOWED_ORIGINS
               value: {{ join "," .Values.web.allowedOrigins | quote }}
             {{- end }}
-            {{- if .Values.gateway.configUrl }}
+            {{- if include "sra.hasGatewayConfigUrl" . }}
             # Platform registration needs it whatever gates are on, guacd's
             # certificate store and keyboard layout only with guacd.
             - name: MODERN_PAM_GATEWAY_CONFIG_URL
-              value: {{ .Values.gateway.configUrl | quote }}
+              {{- include "sra.gatewayAddressEnv" (dict "root" $ "value" .Values.gateway.configUrl "key" (include "sra.gatewayAddressConfigUrlKey" $)) | nindent 14 }}
             {{- end }}
             {{- if .Values.guacd.enabled }}
             # Same pod and the engine binds loopback, so this address is the only
             # one that reaches it. See the args on that container.
             - name: MODERN_PAM_GUACD_ADDR
               value: "127.0.0.1:{{ .Values.guacd.port }}"
-            {{- if .Values.gateway.configUrl }}
+            {{- if include "sra.guacdTrust" . }}
             # The gateway certificate store, written where guacd reads it as
             # SSL_CERT_FILE, so a desktop certificate an administrator's
             # authority issued validates without a restart.
@@ -199,12 +210,23 @@ spec:
             {{- if .Values.recording.enabled }}
             - name: MODERN_PAM_RECORDING_ENABLED
               value: "true"
+            {{- /* Rendered only when set, because a variable the pod carries keeps its value whatever the gateway holds. */}}
+            {{- if not (kindIs "invalid" .Values.recording.captureKeystrokes) }}
             - name: MODERN_PAM_RECORDING_CAPTURE_KEYSTROKES
               value: {{ .Values.recording.captureKeystrokes | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.recording.captureOutput) }}
             - name: MODERN_PAM_RECORDING_CAPTURE_OUTPUT
               value: {{ .Values.recording.captureOutput | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.recording.masking) }}
             - name: MODERN_PAM_RECORDING_MASKING
               value: {{ .Values.recording.masking | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.recording.hideNotification) }}
+            - name: MODERN_PAM_RECORDING_HIDE_NOTIFICATION
+              value: {{ .Values.recording.hideNotification | quote }}
+            {{- end }}
             {{- with .Values.recording.maskPatterns }}
             # One pattern per line, which is how the process splits them. JSON keeps
             # a regular expression's backslashes, which a YAML escape would not.
@@ -304,7 +326,9 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
-            {{- if .Values.ssh.enabled }}
+            - name: tmp
+              mountPath: /tmp
+            {{- if (include "sra.sshServed" $) }}
             - name: hostkey
               mountPath: {{ include "sra.configDir" $ }}/hostkey
               subPath: {{ .Values.ssh.hostKey.key }}
@@ -373,13 +397,17 @@ spec:
             {{- toYaml .Values.guacd.resources | nindent 12 }}
         {{- end }}
       volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
         {{- if include "sra.guacdTrust" . }}
         - name: guacd-trust
           emptyDir:
             medium: Memory
             sizeLimit: 8Mi
         {{- end }}
-        {{- if .Values.ssh.enabled }}
+        {{- if (include "sra.sshServed" $) }}
         - name: hostkey
           secret:
             secretName: {{ include "sra.hostKeySecretName" . }}
