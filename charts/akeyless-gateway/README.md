@@ -146,7 +146,9 @@ modernPam:
   `cluster.local` by default. Modern PAM reads it when its pod starts, so after you change any of those, restart it
   with `kubectl -n <namespace> rollout restart deployment/<release>-akeyless-modern-pam`. Set `modernPam.gateway.url`
   or `modernPam.gateway.configUrl` only to reach the gateway another way, and each one you set wins over its derived
-  address.
+  address. With the gateway's TLS on, Modern PAM checks the gateway certificate against that Service name, so the
+  certificate must cover it and its CA goes in `modernPam.gateway.caBundle.existingSecret`, or set both URLs to an
+  address the certificate does cover.
 - **Three values decide whether anything works.** `modernPam.broker.allowInProcessNonProduction: true` accepts that
   this build is for evaluation, and without it the pod refuses to start. `modernPam.ssh.knownHosts.entries` lists the
   host key of every target (`ssh-keyscan -p <port> <target>`), and a target that is not listed is refused, unless
