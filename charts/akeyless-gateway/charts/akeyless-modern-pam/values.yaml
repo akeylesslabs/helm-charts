@@ -1,0 +1,399 @@
+# Every key here is covered by values.schema.json, which rejects unknown keys.
+# A typo fails at `helm install` with the path that is wrong, rather than at
+# runtime with a default silently in force.
+
+# Required: gateway.url, broker.accessId and broker.existingSecret, which the schema
+# refuses an install without, and broker.allowInProcessNonProduction set to true,
+# without which the bastion refuses to start. That last one stays required until the
+# broker runs as its own process, and it is for non-production use only.
+
+# Read only by a parent chart, as the condition that installs this chart as its
+# dependency. Off, so a parent release whose values never mention this chart, such as
+# one upgraded with --reuse-values from before the dependency existed, does not install
+# it. A standalone install renders the same whatever it says.
+enabled: false
+
+# Exactly one, see the schema. A prepared session lives in the memory of the pod that prepared it.
+replicaCount: 1
+
+# Seconds between SIGTERM and SIGKILL. Shutdown keeps revoking credentials and
+# delivering recordings until it finishes or is killed, with no budget of its
+# own, so this is all the time it gets. The session report drain runs up to 25
+# seconds, and a revoke still running then gets its own 15 and the process 5 to
+# exit. That holds while no more revokes are in flight than the cleanup service's
+# 16 workers, so a larger backlog with slow revokes can still be cut off.
+terminationGracePeriodSeconds: 45
+
+image:
+  # The public beta image. Every release copies it here by digest from the registry that built it.
+  repository: docker.io/akeyless/modern-pam
+  # Empty means the chart's appVersion. Ignored once digest is set.
+  tag: ""
+  # Pin the exact image cosign verified, sha256:<64 hex characters>. Takes
+  # precedence over tag, and the rendered reference switches from
+  # repository:tag to repository@digest. A released chart carries the digest
+  # its release signed here, so a tag set on it needs this emptied as well.
+  digest: "sha256:6f021df3679e9ceefa0b0a941a9727e8ca3cc043f4ef0b0cb87bcd59aa12f4d1"
+  pullPolicy: IfNotPresent
+
+# Off by default. When on it allows one voluntary disruption, so a node drain can evict the single pod.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+
+# Left empty so a first install renders with no pre-created secret. Populate
+# only for a private registry.
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+logLevel: info
+
+# A session's deadline when its credential carries no lease. A credential's own
+# lease is the deadline of its session and may exceed this value.
+defaultSessionTTL: 8h
+
+gateway:
+  # Required. The Akeyless Gateway API v2 base. The gateway serves v2 on two
+  # ports under different prefixes and both work: port 8000 under /api/v2, and
+  # port 8080 under /v2. In cluster prefer the first, because the service that
+  # exposes 8080 is only created when the previous-generation bastion subtree is
+  # enabled. A bare origin is refused: on port 8000 it fails quietly, passing the
+  # reachability probe and failing at the first session.
+  #   http://<gateway>.<namespace>.svc.cluster.local:8000/api/v2
+  url: ""
+  # The gateway's configuration origin, where its certificate store is served,
+  # for example https://<gateway>.<namespace>.svc.cluster.local:8000, and where
+  # this bastion registers with the platform, whatever gates are on. With guacd
+  # enabled, the store's authorities are handed to guacd so a desktop
+  # certificate they issued validates, and browser desktops open on the keyboard
+  # layout the gateway's remote-access settings name. The broker identity needs
+  # the gateway's sra_config grant for all of it. Empty leaves the bastion
+  # unregistered and guacd with its system roots and the US layout.
+  configUrl: ""
+  # Additive private-CA trust for outbound TLS. The file form is the only one
+  # offered: an inline PEM would travel through a values file and past the
+  # unified chart's plaintext-secret check, which matches on names containing
+  # token, key, password, secret or credential.
+  caBundle:
+    existingSecret: ""
+    key: ca-bundle.pem
+  # An init step that waits for the gateway to answer before the bastion starts. The
+  # bastion's boot check is fatal, so without it the pod restarts until the gateway is
+  # up, which is every first install of a gateway and a bastion in one release. The step
+  # runs the bastion image, so an image.tag or image.digest pinned to a release older
+  # than the step fails at it: set enabled to false for such a pin.
+  wait:
+    enabled: true
+    # How long the init step waits before it fails and the pod tries again.
+    timeout: 5m
+
+broker:
+  accessId: ""
+  # The broker access key never appears in values, only the name of a Secret
+  # holding it. That Secret is the only way in: the variable is chart-managed, so
+  # supplying it through extraEnv is refused.
+  existingSecret: ""
+  accessKeyKey: accessKey
+  # Until the broker runs as its own process, the privileged broker token shares
+  # an address space with every protocol engine, and the binary refuses to start
+  # rather than pretend otherwise. Turning this on accepts that posture for a
+  # non-production deployment. The name is deliberately hard to miss in a values
+  # diff, and it is the only way in: the same setting is refused in extraEnv, so
+  # it cannot arrive as an unreviewed environment variable.
+  allowInProcessNonProduction: false
+
+control:
+  port: 9900
+  # The session-brokering API. The gateway reaches it on the in-cluster
+  # address, so it has no reason to leave the cluster, and it carries its own
+  # Service rather than sharing one with the gates. Sharing is what made
+  # reaching the SSH gate from outside publish this API along with it.
+  service:
+    type: ClusterIP
+    # Any annotation here needs the acknowledgement below, whatever the type
+    # says. An annotation asks a platform controller to do something with this
+    # Service, and the ones that attach a load balancer or a standalone
+    # endpoint group act on a ClusterIP just as happily. Naming those
+    # individually would go stale with the next cloud release.
+    annotations: {}
+    nodePort: null
+    # The web console's node port on a NodePort type, beside nodePort for the
+    # control API. Required then while the console is on, because a port the
+    # cluster picks is recorded nowhere a caller or a firewall rule could read.
+    webNodePort: null
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+  # Accepts that the session-brokering API answers beyond the cluster. The
+  # schema refuses both routes to that above without it: a routable type, and
+  # any annotation at all. The only deployment that needs it is one whose
+  # gateway runs elsewhere, and even then this port belongs behind something
+  # that authenticates before it answers.
+  publishToUntrustedNetworks: false
+
+ssh:
+  # The gate refuses to start without a CA public key, so it is opt-in.
+  enabled: false
+  port: 2222
+  # The only port that has to answer clients outside the cluster, and the only
+  # one that terminates a connection from an untrusted client, so reaching it is
+  # a decision about this gate alone. Closed by default all the same: a chart
+  # that published a listener nobody asked it to publish would be wrong even
+  # here.
+  service:
+    type: ClusterIP
+    # The port the Service publishes, which clients dial. Empty publishes the gate's
+    # own port above, 2222, so a release that set only that one keeps its address.
+    # The gate runs as non-root and cannot bind below 1024, so 22 goes here.
+    port: null
+    annotations: {}
+    # Required with a NodePort type. Clients are told which port to dial, and a
+    # port Kubernetes allocates at random is not knowable when that
+    # advertisement is rendered.
+    nodePort: null
+    # Empty means every source address may reach the gate. A cloud load
+    # balancer turns this into a firewall in front of the listener.
+    loadBalancerSourceRanges: []
+    # Local keeps the client source address, which is what source-based policy
+    # and an investigator both read. Cluster, the Kubernetes default, replaces
+    # it with a node address. Empty leaves the choice to Kubernetes.
+    externalTrafficPolicy: ""
+  # What the gate advertises to clients, and therefore what they dial. Zero
+  # means the port this chart publishes: the node port for a NodePort Service,
+  # otherwise the Service port above. Set it only when something in front
+  # answers on a different port, because a wrong value here sends every client
+  # to a port that is not listening.
+  externalPort: 0
+  # The Gateway SSH cert-issuer CA public key, as an authorized_keys line.
+  caPublicKey: ""
+  hostKey:
+    # Empty means the chart generates one at install time and keeps it. Set this
+    # to adopt a key you already manage.
+    existingSecret: ""
+    key: hostkey
+
+  # Target host keys, in known_hosts format. Both the SSH gate and the web
+  # console verify against these, so the file is mounted whenever either is on,
+  # unless allowUnverifiedNonProduction turns checking off.
+  # Optional: an empty list is a valid strict policy. The pod starts and every
+  # SSH target is refused with an error naming the fix until its key, or the
+  # authority that signed its host certificate, is listed, which fails closed
+  # rather than silently trusting. Collect a key with
+  # ssh-keyscan -p <port> <target>, and before listing it compare its
+  # ssh-keygen -lf fingerprint with one read on the target itself, over a path
+  # other than the scan's, because whatever answered the scan chose the key.
+  # Host keys are public, so the generated form is a ConfigMap.
+  knownHosts:
+    entries: []
+    existingSecret: ""
+    key: known_hosts
+    # NOT FOR PRODUCTION. True stops checking target host keys at all, so
+    # anything answering on a target's address receives the brokered login, and
+    # any authorized user can send a static or rotated item's secret to a host
+    # they control.
+    # This value is the acknowledgement, and the install notes repeat the
+    # warning. It is refused alongside entries or existingSecret, because a
+    # listed key would win and the switch would do nothing.
+    allowUnverifiedNonProduction: false
+
+web:
+  enabled: true
+  port: 8888
+  # Reached by the gateway in the cluster, or by browsers through the ingress
+  # block. The console is a named port on the internal Service, beside the
+  # control API, so this block stays at its defaults: anything else would
+  # publish the control API with it, and the render refuses it.
+  service:
+    type: ClusterIP
+    annotations: {}
+    nodePort: null
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+  allowedOrigins: []
+
+# An Ingress in front of the web console, off by default. No rule field names a
+# backend, so every rule routes to the console's port on the internal Service,
+# never to its control port. Annotations and
+# extraObjects still pass through as written and are the operator's own routing
+# decision, except snippet annotations, which are refused. Refused while
+# web.enabled is false. The README covers WebSocket timeouts and origins.
+ingress:
+  enabled: false
+  ingressClassName: ""
+  labels: {}
+  # Values are strings, so a timeout is written "3600", or with --set-string.
+  # A key ending in -snippet is refused.
+  annotations: {}
+  # One entry per host name, each routed to the web console:
+  #   - hostname: pam.example.com
+  # A wildcard host such as *.example.com with tls needs existingSecret.
+  rules: []
+  # Only /: the console's routes are anchored at the root of its host.
+  path: /
+  # ImplementationSpecific or Prefix.
+  pathType: ImplementationSpecific
+  # Serves every rule's host over TLS, from a Secret named <hostname>-tls, or
+  # from existingSecret for all of them.
+  tls: false
+  existingSecret: ""
+  # Adds kubernetes.io/tls-acme, which cert-manager acts on only when it has a
+  # default issuer configured. Without one, name the issuer instead with a
+  # cert-manager.io/cluster-issuer annotation. Needs tls.
+  certManager: false
+
+# Session recording, off by default: nothing is captured and no pipeline runs. A
+# terminal session is recorded as what its screen showed, a statement as its text,
+# and both are masked before they leave the pod.
+recording:
+  enabled: false
+  # Adds the keys typed for each line. Off by default, because keys include what a
+  # terminal hid, such as a password typed at a sudo prompt.
+  captureKeystrokes: false
+  # Keeps output lines and browser desktops. Off records commands and markers only.
+  captureOutput: true
+  # Applies the built-in secret rules.
+  masking: true
+  # Extra RE2 patterns, one per entry. A pattern with a capture group masks only
+  # that group. An invalid pattern stops the pod from starting. An entry may not
+  # start with # or have whitespace at either end: the process reads the entries
+  # as lines, treats a line starting with # as a comment, skips a blank line and
+  # trims the rest, so the schema refuses what would otherwise be dropped silently.
+  maskPatterns: []
+  # The memory held across open sessions to build each session's single object, in
+  # MiB. A session that would pass it stays as segments only. The chart refuses a
+  # budget that, with 100 MiB for the rest of the process, does not fit under the
+  # GOMEMLIMIT it sets from resources.limits.memory, together with queuedOutputMiB.
+  # Without a Go memory limit the container needs at least 2.2 times the two together
+  # plus 100 MiB.
+  consolidationBudgetMiB: 96
+  # The output all sessions together may hold queued at once, ahead of masking, in
+  # MiB. Output past it is dropped and marked where it went missing. Commands are never
+  # counted against it.
+  queuedOutputMiB: 64
+  # Where recordings go: aws-s3 (the s3 block) or azure-blob (the azure block). One
+  # destination at a time.
+  destination: aws-s3
+  s3:
+    bucket: ""
+    region: ""
+    keyPrefix: ""
+    # The destination's credentials never appear in values, only the name of a
+    # Secret holding them, mounted read-only as files. Supplying them through
+    # extraEnv is refused.
+    existingSecret: ""
+    accessKeyIdKey: accessKeyId
+    secretAccessKeyKey: secretAccessKey
+    # Empty for a long-lived key pair.
+    sessionTokenKey: ""
+    # An outbound proxy for the upload alone, for a network that reaches S3 only through
+    # one. The upload tunnels through it with CONNECT and verifies the bucket's
+    # certificate inside, so the proxy carries content it cannot read. Empty connects
+    # directly. An HTTPS_PROXY in the pod's environment is never used either way.
+    proxy:
+      # http://host:port or https://host:port, with no credentials in it.
+      url: ""
+      # A Secret holding the proxy's username and password, for a proxy that asks for
+      # them. Mounted read-only as files and read at start.
+      existingSecret: ""
+      usernameKey: username
+      passwordKey: password
+  azure:
+    # The storage account and the private container recordings are written to.
+    account: ""
+    container: ""
+    keyPrefix: ""
+    # The application (client) id of the app the bastion writes as. It holds a write and
+    # delete role on the container and no standing secret.
+    clientId: ""
+    # The Akeyless Azure AD dynamic secret, with programmatic access on that app, that
+    # mints the bastion a short-lived client secret. The broker identity reads it. No
+    # Azure credential is ever set in values or in a Secret here.
+    credentialItem: ""
+    # The account's blob endpoint, for an emulator. Empty uses the public cloud's.
+    endpoint: ""
+    # An outbound proxy for the upload and its token requests, as for S3.
+    proxy:
+      url: ""
+      existingSecret: ""
+      usernameKey: username
+      passwordKey: password
+
+# A second bound on the pod, where the cluster's CNI enforces it: only the ports
+# a Service publishes are reachable, so the remote-desktop engine is not. The
+# engine binding loopback is the control that holds without it.
+networkPolicy:
+  enabled: true
+  # Empty means every source, which is what a Service already implies. Narrow it
+  # to the namespaces or pods that should reach this bastion.
+  ingressFrom: []
+
+# The remote-desktop engine runs as its own container so the RDP wire parser,
+# which is the memory-unsafe surface, sits outside the Go process and inside its
+# own CVE boundary.
+guacd:
+  enabled: true
+  image:
+    repository: guacamole/guacd
+    tag: "1.6.0"
+    # The tag stays for readability. The digest is what is actually pulled, and a
+    # registry tag is mutable, so with IfNotPresent an upstream re-push would
+    # otherwise silently change which daemon parses the remote-desktop wire.
+    digest: "sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f"
+    pullPolicy: IfNotPresent
+  port: 4822
+  # The image declares a named user, which Kubernetes cannot verify against
+  # runAsNonRoot. The numeric id is set explicitly or the pod fails admission.
+  runAsUser: 1000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      # Bounds the blast radius of a crafted framebuffer. No CPU limit, because
+      # throttling a live desktop session degrades it rather than protecting it.
+      memory: 1Gi
+
+# Sized for the proof-of-concept profile. Requests total well under one vCPU at
+# idle across both containers. This is a starting point, not a measurement. The
+# memory limit also sets GOMEMLIMIT to nine tenths of it, unless extraEnv sets
+# GOMEMLIMIT itself or the chart cannot read the limit, which the notes report.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Timings for the bastion container's probes. What they check is fixed: /healthz and
+# /readyz on the control port. Each also takes timeoutSeconds and
+# failureThreshold, and the readiness probe successThreshold.
+livenessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 15
+readinessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 10
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+
+# Free-form environment for the bastion container. The schema rejects the
+# production-posture bypass by name, so it cannot be re-enabled from a values
+# file.
+extraEnv: []
+
+# More manifests to install with the release, each a map or a string, rendered
+# through tpl so either form can use .Release and .Values. They are written by
+# the operator and installed as written: the exposure checks above do not apply
+# to them.
+extraObjects: []

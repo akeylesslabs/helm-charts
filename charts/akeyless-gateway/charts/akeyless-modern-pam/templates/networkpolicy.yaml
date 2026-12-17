@@ -1,0 +1,39 @@
+{{- include "sra.compat" . -}}
+{{- /* The remote-desktop engine speaks an unauthenticated protocol: anything
+       that reaches port 4822 gets rdp, vnc, ssh or telnet with its own
+       credentials, into the network this product exists to control. It now
+       binds loopback, which is the control that does not depend on the
+       cluster. This is the second one, for a cluster that enforces it. */ -}}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sra.fullname" . }}
+  labels:
+    {{- include "sra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sra.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  {{- /* Only the ports a Service publishes. Listing them rather than allowing
+         the pod wholesale is what makes 4822 unreachable, and a port whose gate
+         is off is not listed, so turning a gate off narrows this too. */}}
+  ingress:
+    - ports:
+        - port: {{ .Values.control.port }}
+          protocol: TCP
+        {{- if .Values.ssh.enabled }}
+        - port: {{ .Values.ssh.port }}
+          protocol: TCP
+        {{- end }}
+        {{- if .Values.web.enabled }}
+        - port: {{ .Values.web.port }}
+          protocol: TCP
+        {{- end }}
+      {{- with .Values.networkPolicy.ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

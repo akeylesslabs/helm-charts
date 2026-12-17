@@ -1,0 +1,453 @@
+{{- include "sra.compat" . -}}
+{{- include "sra.validateEnv" . -}}
+{{- include "sra.validatePodLabels" . -}}
+{{- include "sra.validateRecordingBudget" . -}}
+{{- include "sra.validatePorts" . -}}
+{{- include "sra.validateReplicas" . -}}
+{{- include "sra.validateKnownHosts" . -}}
+{{- include "sra.validateNameLength" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sra.fullname" . }}
+  labels:
+    {{- include "sra.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- /* One pod at a time: a rolling update would run two and a prepared session lives in one pod's memory. */}}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sra.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sra.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # The pod holds guacd beside the bastion, so without this kubectl logs and
+        # exec refuse to pick a container and ask for -c.
+        kubectl.kubernetes.io/default-container: {{ include "sra.containerName" . }}
+        # The target host-key policy is read once at startup, so a changed config
+        # map reaches a running pod only through a restart. Without this an
+        # operator adds a host key and nothing happens until something unrelated
+        # recreates the pod.
+        checksum/known-hosts: {{ include (print $.Template.BasePath "/known-hosts-configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "sra.serviceAccountName" . }}
+      # Also set on the service account this chart creates, but that one does
+      # not cover a caller who points at an account they already have, or at the
+      # namespace default. Nothing here calls the Kubernetes API on its own
+      # behalf: cluster access is brokered per session.
+      automountServiceAccountToken: false
+      # The process reaches nothing through service-link variables, and a Service
+      # named like an old setting, such as sra-ssh-external, would inject that
+      # setting's old name beside the chart's new one and stop the pod at boot.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Secret volumes are owned root:fsGroup, so without this the host key
+        # mounts unreadable by the unprivileged user that needs it.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.gateway.wait.enabled }}
+      initContainers:
+        - name: wait-gateway
+          {{- if .Values.image.digest }}
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          {{- else }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["wait-gateway", "--timeout", {{ .Values.gateway.wait.timeout | quote }}]
+          securityContext:
+            {{- include "sra.baseContainerSecurityContext" . | nindent 12 }}
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+          env:
+            - name: MODERN_PAM_GATEWAY_URL
+              value: {{ .Values.gateway.url | quote }}
+            {{- if .Values.gateway.caBundle.existingSecret }}
+            - name: MODERN_PAM_CA_BUNDLE_FILE
+              value: "{{ include "sra.configDir" $ }}/ca-bundle.pem"
+            {{- end }}
+          {{- if .Values.gateway.caBundle.existingSecret }}
+          volumeMounts:
+            - name: ca-bundle
+              mountPath: {{ include "sra.configDir" $ }}/ca-bundle.pem
+              subPath: {{ .Values.gateway.caBundle.key }}
+              readOnly: true
+          {{- end }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      {{- end }}
+      containers:
+        - name: {{ include "sra.containerName" . }}
+          {{- if .Values.image.digest }}
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          {{- else }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          securityContext:
+            {{- include "sra.baseContainerSecurityContext" . | nindent 12 }}
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+          ports:
+            - name: control
+              containerPort: {{ .Values.control.port }}
+            {{- if .Values.ssh.enabled }}
+            - name: ssh
+              containerPort: {{ .Values.ssh.port }}
+            {{- end }}
+            {{- if .Values.web.enabled }}
+            - name: web
+              containerPort: {{ .Values.web.port }}
+            {{- end }}
+          env:
+            - name: MODERN_PAM_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            - name: MODERN_PAM_DEFAULT_SESSION_TTL
+              value: {{ .Values.defaultSessionTTL | quote }}
+            - name: MODERN_PAM_AUTH_MODE
+              value: "broker"
+            - name: MODERN_PAM_GATEWAY_URL
+              value: {{ .Values.gateway.url | quote }}
+            - name: MODERN_PAM_BROKER_ACCESS_ID
+              value: {{ .Values.broker.accessId | quote }}
+            {{- if .Values.broker.existingSecret }}
+            - name: MODERN_PAM_BROKER_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.broker.existingSecret }}
+                  key: {{ .Values.broker.accessKeyKey }}
+            {{- end }}
+            {{- if include "sra.allowsInProcessBroker" . }}
+            - name: MODERN_PAM_ALLOW_IN_PROCESS_BROKER
+              value: "true"
+            {{- end }}
+            {{- if .Values.gateway.caBundle.existingSecret }}
+            - name: MODERN_PAM_CA_BUNDLE_FILE
+              value: "{{ include "sra.configDir" $ }}/ca-bundle.pem"
+            {{- end }}
+            {{- if include "sra.needsKnownHosts" . }}
+            - name: MODERN_PAM_SSH_KNOWN_HOSTS_FILE
+              value: "{{ include "sra.configDir" $ }}/known_hosts"
+            {{- end }}
+            {{- if include "sra.unverifiedTargetHostKeys" . }}
+            - name: MODERN_PAM_SSH_TARGET_INSECURE_HOST_KEY
+              value: "true"
+            - name: MODERN_PAM_ALLOW_INSECURE_TARGET_HOST_KEY
+              value: "true"
+            {{- end }}
+            - name: MODERN_PAM_CONTROL_ADDR
+              value: "0.0.0.0:{{ .Values.control.port }}"
+            {{- if .Values.ssh.enabled }}
+            - name: MODERN_PAM_SSH_ADDR
+              value: "0.0.0.0:{{ .Values.ssh.port }}"
+            - name: MODERN_PAM_SSH_EXTERNAL_PORT
+              value: {{ include "sra.sshExternalPort" . | quote }}
+            - name: MODERN_PAM_SSH_CA_PUBLIC_KEY
+              value: {{ .Values.ssh.caPublicKey | quote }}
+            - name: MODERN_PAM_SSH_HOST_KEY_FILE
+              value: "{{ include "sra.configDir" $ }}/hostkey"
+            {{- end }}
+            {{- if .Values.web.enabled }}
+            - name: MODERN_PAM_WEB_ADDR
+              value: "0.0.0.0:{{ .Values.web.port }}"
+            - name: MODERN_PAM_WEB_ALLOWED_ORIGINS
+              value: {{ join "," .Values.web.allowedOrigins | quote }}
+            {{- end }}
+            {{- if .Values.gateway.configUrl }}
+            # Platform registration needs it whatever gates are on, guacd's
+            # certificate store and keyboard layout only with guacd.
+            - name: MODERN_PAM_GATEWAY_CONFIG_URL
+              value: {{ .Values.gateway.configUrl | quote }}
+            {{- end }}
+            {{- if .Values.guacd.enabled }}
+            # Same pod and the engine binds loopback, so this address is the only
+            # one that reaches it. See the args on that container.
+            - name: MODERN_PAM_GUACD_ADDR
+              value: "127.0.0.1:{{ .Values.guacd.port }}"
+            {{- if .Values.gateway.configUrl }}
+            # The gateway certificate store, written where guacd reads it as
+            # SSL_CERT_FILE, so a desktop certificate an administrator's
+            # authority issued validates without a restart.
+            - name: MODERN_PAM_GUACD_TRUST_BUNDLE_FILE
+              value: {{ include "sra.guacdTrustBundle" . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.recording.enabled }}
+            - name: MODERN_PAM_RECORDING_ENABLED
+              value: "true"
+            - name: MODERN_PAM_RECORDING_CAPTURE_KEYSTROKES
+              value: {{ .Values.recording.captureKeystrokes | quote }}
+            - name: MODERN_PAM_RECORDING_CAPTURE_OUTPUT
+              value: {{ .Values.recording.captureOutput | quote }}
+            - name: MODERN_PAM_RECORDING_MASKING
+              value: {{ .Values.recording.masking | quote }}
+            {{- with .Values.recording.maskPatterns }}
+            # One pattern per line, which is how the process splits them. JSON keeps
+            # a regular expression's backslashes, which a YAML escape would not.
+            - name: MODERN_PAM_RECORDING_MASK_PATTERNS
+              value: {{ join "\n" . | toJson }}
+            {{- end }}
+            - name: MODERN_PAM_RECORDING_CONSOLIDATION_BUDGET_MIB
+              value: {{ .Values.recording.consolidationBudgetMiB | int | quote }}
+            - name: MODERN_PAM_RECORDING_QUEUED_OUTPUT_MIB
+              value: {{ .Values.recording.queuedOutputMiB | int | quote }}
+            {{- if eq .Values.recording.destination "azure-blob" }}
+            {{- with .Values.recording.azure }}
+            # No Azure credential is set or mounted: the broker has the dynamic secret
+            # below mint a short-lived client secret for the app the client id names.
+            - name: MODERN_PAM_RECORDING_AZURE_ACCOUNT
+              value: {{ .account | quote }}
+            - name: MODERN_PAM_RECORDING_AZURE_CONTAINER
+              value: {{ .container | quote }}
+            - name: MODERN_PAM_RECORDING_AZURE_CLIENT_ID
+              value: {{ .clientId | quote }}
+            - name: MODERN_PAM_RECORDING_AZURE_CREDENTIAL_ITEM
+              value: {{ .credentialItem | quote }}
+            {{- with .keyPrefix }}
+            - name: MODERN_PAM_RECORDING_AZURE_KEY_PREFIX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .endpoint }}
+            - name: MODERN_PAM_RECORDING_AZURE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .proxy.url }}
+            - name: MODERN_PAM_RECORDING_AZURE_PROXY_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .proxy.existingSecret }}
+            - name: MODERN_PAM_RECORDING_AZURE_PROXY_USERNAME_FILE
+              value: "{{ include "sra.configDir" $ }}/recording-proxy/username"
+            - name: MODERN_PAM_RECORDING_AZURE_PROXY_PASSWORD_FILE
+              value: "{{ include "sra.configDir" $ }}/recording-proxy/password"
+            {{- end }}
+            {{- end }}
+            {{- else }}
+            - name: MODERN_PAM_RECORDING_S3_BUCKET
+              value: {{ .Values.recording.s3.bucket | quote }}
+            - name: MODERN_PAM_RECORDING_S3_REGION
+              value: {{ .Values.recording.s3.region | quote }}
+            {{- with .Values.recording.s3.keyPrefix }}
+            - name: MODERN_PAM_RECORDING_S3_KEY_PREFIX
+              value: {{ . | quote }}
+            {{- end }}
+            - name: MODERN_PAM_RECORDING_S3_ACCESS_KEY_ID_FILE
+              value: "{{ include "sra.configDir" $ }}/recording/access-key-id"
+            - name: MODERN_PAM_RECORDING_S3_SECRET_ACCESS_KEY_FILE
+              value: "{{ include "sra.configDir" $ }}/recording/secret-access-key"
+            {{- if .Values.recording.s3.sessionTokenKey }}
+            - name: MODERN_PAM_RECORDING_S3_SESSION_TOKEN_FILE
+              value: "{{ include "sra.configDir" $ }}/recording/session-token"
+            {{- end }}
+            {{- with .Values.recording.s3.proxy.url }}
+            - name: MODERN_PAM_RECORDING_S3_PROXY_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.recording.s3.proxy.existingSecret }}
+            - name: MODERN_PAM_RECORDING_S3_PROXY_USERNAME_FILE
+              value: "{{ include "sra.configDir" $ }}/recording-proxy/username"
+            - name: MODERN_PAM_RECORDING_S3_PROXY_PASSWORD_FILE
+              value: "{{ include "sra.configDir" $ }}/recording-proxy/password"
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with (include "sra.goMemLimit" . | fromJson).value }}
+            - name: GOMEMLIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: control
+            {{- with include "sra.livenessProbeTimings" . | fromYaml }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            # Covers the startup window only: 503 until the first preflight run
+            # passes. It does not cover a failing gateway or a bad credential,
+            # because a failed preflight is fatal and the process exits, so the
+            # pod crash-loops rather than sitting unready. Do not debug a
+            # gateway problem by looking for a 503 here, look at the exit.
+            httpGet:
+              path: /readyz
+              port: control
+            {{- with include "sra.readinessProbeTimings" . | fromYaml }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.ssh.enabled }}
+            - name: hostkey
+              mountPath: {{ include "sra.configDir" $ }}/hostkey
+              subPath: {{ .Values.ssh.hostKey.key }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.gateway.caBundle.existingSecret }}
+            - name: ca-bundle
+              mountPath: {{ include "sra.configDir" $ }}/ca-bundle.pem
+              subPath: {{ .Values.gateway.caBundle.key }}
+              readOnly: true
+            {{- end }}
+            {{- if include "sra.needsKnownHosts" . }}
+            - name: known-hosts
+              mountPath: {{ include "sra.configDir" $ }}/known_hosts
+              subPath: {{ .Values.ssh.knownHosts.key }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.recording.enabled }}
+            {{- if ne .Values.recording.destination "azure-blob" }}
+            - name: recording-credentials
+              mountPath: {{ include "sra.configDir" $ }}/recording
+              readOnly: true
+            {{- end }}
+            {{- if (include "sra.recordingProxy" . | fromJson).existingSecret }}
+            - name: recording-proxy-credentials
+              mountPath: {{ include "sra.configDir" $ }}/recording-proxy
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if include "sra.guacdTrust" . }}
+            - name: guacd-trust
+              mountPath: {{ include "sra.guacdTrustDir" . }}
+            {{- end }}
+        {{- if .Values.guacd.enabled }}
+        - name: guacd
+          image: "{{ .Values.guacd.image.repository }}:{{ .Values.guacd.image.tag }}{{ with .Values.guacd.image.digest }}@{{ . }}{{ end }}"
+          imagePullPolicy: {{ .Values.guacd.image.pullPolicy }}
+          securityContext:
+            {{- include "sra.baseContainerSecurityContext" . | nindent 12 }}
+            # The image declares a named user, which Kubernetes cannot check
+            # against runAsNonRoot, so the id is pinned here instead.
+            runAsUser: {{ .Values.guacd.runAsUser }}
+          # The image's entrypoint runs `guacd -f -b 0.0.0.0 -L <level> "$@"`, so
+          # these are appended and the later -b is the one that takes effect.
+          # Observed on the pinned digest: without them the daemon logs
+          # "Listening on host 0.0.0.0" and holds 00000000:12D6, with them
+          # "Listening on host 127.0.0.1" and 0100007F:12D6.
+          args:
+            - "-b"
+            - "127.0.0.1"
+          {{- if include "sra.guacdTrust" . }}
+          # FreeRDP reads this in place of OpenSSL's default bundle file only, so
+          # the system roots in the hashed certificate directory stay trusted.
+          # Proved against the pinned digest by the desktop integration test.
+          env:
+            - name: SSL_CERT_FILE
+              value: {{ include "sra.guacdTrustBundle" . | quote }}
+          volumeMounts:
+            - name: guacd-trust
+              mountPath: {{ include "sra.guacdTrustDir" . }}
+              readOnly: true
+          {{- end }}
+          # No containerPort. It opens nothing, and declaring one here would
+          # advertise a listener that no longer exists outside this namespace.
+          resources:
+            {{- toYaml .Values.guacd.resources | nindent 12 }}
+        {{- end }}
+      volumes:
+        {{- if include "sra.guacdTrust" . }}
+        - name: guacd-trust
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
+        {{- end }}
+        {{- if .Values.ssh.enabled }}
+        - name: hostkey
+          secret:
+            secretName: {{ include "sra.hostKeySecretName" . }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if .Values.gateway.caBundle.existingSecret }}
+        - name: ca-bundle
+          secret:
+            secretName: {{ .Values.gateway.caBundle.existingSecret }}
+            defaultMode: 0444
+        {{- end }}
+        {{- if include "sra.needsKnownHosts" . }}
+        - name: known-hosts
+          {{- if .Values.ssh.knownHosts.existingSecret }}
+          secret:
+            secretName: {{ .Values.ssh.knownHosts.existingSecret }}
+            defaultMode: 0444
+          {{- else }}
+          configMap:
+            name: {{ include "sra.fullname" . }}-known-hosts
+            defaultMode: 0444
+          {{- end }}
+        {{- end }}
+        {{- if .Values.recording.enabled }}
+        # Mounted as files rather than set as variables, so the destination's
+        # credentials never sit in the pod spec or in the process environment.
+        {{- if ne .Values.recording.destination "azure-blob" }}
+        - name: recording-credentials
+          secret:
+            secretName: {{ .Values.recording.s3.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.recording.s3.accessKeyIdKey }}
+                path: access-key-id
+              - key: {{ .Values.recording.s3.secretAccessKeyKey }}
+                path: secret-access-key
+              {{- with .Values.recording.s3.sessionTokenKey }}
+              - key: {{ . }}
+                path: session-token
+              {{- end }}
+        {{- end }}
+        {{- with (include "sra.recordingProxy" . | fromJson) }}
+        {{- if .existingSecret }}
+        - name: recording-proxy-credentials
+          secret:
+            secretName: {{ .existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .usernameKey }}
+                path: username
+              - key: {{ .passwordKey }}
+                path: password
+        {{- end }}
+        {{- end }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

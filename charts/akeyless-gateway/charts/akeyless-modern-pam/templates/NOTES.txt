@@ -1,0 +1,114 @@
+{{- include "sra.compat" . -}}
+{{ if .Release.IsInstall }}Installed{{ else }}Upgraded{{ end }} {{ .Chart.Name }} {{ .Chart.Version }} as release "{{ .Release.Name }}" in namespace {{ .Release.Namespace }}.
+
+Check that it started:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "sra.fullname" . }}
+
+{{- $ingress := default (dict) .Values.ingress }}
+{{- if .Values.ssh.enabled }}
+The SSH gate has its own Service, so reaching it does not publish the internal one:
+{{- else }}
+Services:
+{{- end }}
+  {{ include "sra.fullname" . }} {{ .Values.control.port }}/{{ .Values.control.service.type }} - API and health checks{{ if eq .Values.control.service.type "ClusterIP" }}, in cluster only{{ else if eq .Values.control.service.type "NodePort" }}, node port {{ .Values.control.service.nodePort }}{{ end }}
+{{- if .Values.web.enabled }}
+  {{ include "sra.fullname" . }} {{ .Values.web.port }}/{{ .Values.control.service.type }} - browser sessions{{ if $ingress.enabled }}, published through the Ingress below{{ else if eq .Values.control.service.type "ClusterIP" }}, in cluster only{{ end }}{{ if eq .Values.control.service.type "NodePort" }}, node port {{ .Values.control.service.webNodePort }}{{ end }}
+{{- end }}
+{{- if .Values.ssh.enabled }}
+  {{ include "sra.sshServiceName" . }} {{ include "sra.sshServicePort" . }}/{{ .Values.ssh.service.type }} - SSH connections{{ if eq .Values.ssh.service.type "ClusterIP" }}, in cluster only, so no client outside can connect yet{{ else }}, clients dial {{ include "sra.sshExternalPort" . }}{{ end }}
+{{- if and (eq .Values.ssh.service.type "LoadBalancer") (not .Values.ssh.service.loadBalancerSourceRanges) }}
+  This Service is a LoadBalancer with no source range, so the SSH gate is open to any address the load balancer
+  allows. Narrow ssh.service.loadBalancerSourceRanges to the clients that need it.
+{{- end }}
+{{- end }}
+{{- if .Values.web.enabled }}
+{{- if $ingress.enabled }}
+{{- range $ingress.rules }}
+{{- $url := printf "%s://%s/" (ternary "https" "http" (eq $ingress.tls true)) .hostname }}
+  {{ if hasPrefix "*" .hostname }}any host matching {{ .hostname }}{{ else }}{{ $url }}{{ end }} - browser sessions through Ingress {{ include "sra.fullname" $ }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{ if and (include "sra.publishesControl" .) (eq (include "sra.exposureAsksForRouting" .Values.control.service) "true") }}
+SESSION BROKERING IS PUBLISHED
+  The API that authorizes sessions and issues credentials may now answer
+  outside the cluster, through its Service type or through an annotation a
+  platform controller acts on. Put something that authenticates in front of it,
+  and on a LoadBalancer narrow control.service.loadBalancerSourceRanges to the
+  gateway that needs it.
+{{ end }}
+{{- if not (include "sra.allowsInProcessBroker" .) }}
+ACTION REQUIRED - this release will not start.
+  Set broker.allowInProcessNonProduction=true to run outside production:
+    helm upgrade {{ .Release.Name }} -n {{ .Release.Namespace }} <chart> --reset-then-reuse-values \
+      --set broker.allowInProcessNonProduction=true
+  That needs Helm 3.14 or later. On an older Helm, export the release's values first:
+    helm get values {{ .Release.Name }} -n {{ .Release.Namespace }} -o yaml > values.yaml
+    helm upgrade {{ .Release.Name }} -n {{ .Release.Namespace }} <chart> -f values.yaml \
+      --set broker.allowInProcessNonProduction=true
+{{ end }}
+{{- if .Values.image.digest }}
+The image is pinned to {{ .Values.image.repository }}@{{ .Values.image.digest }}.
+{{- if .Values.image.tag }}
+  image.tag {{ .Values.image.tag | quote }} is ignored while image.digest is set. Empty image.digest to run that tag.
+{{- end }}
+  A registry mirror must copy the image index unchanged, or the digest no longer resolves.
+{{ end }}
+{{- if include "sra.allowsInProcessBroker" . }}
+NOT FOR PRODUCTION
+  Credential handling is not yet isolated from session traffic, so a fault in
+  one session could expose credentials beyond it. Use for evaluation only.
+{{ end }}
+{{- with (include "sra.goMemLimit" . | fromJson).unconverted }}
+{{- $factor := 2.2 }}
+{{- $overheadMiB := 100 }}
+{{- $budgetMiB := $.Values.recording.consolidationBudgetMiB | int }}
+{{- $queuedMiB := $.Values.recording.queuedOutputMiB | int }}
+{{- $minimumMiB := addf (mulf $factor (add $budgetMiB $queuedMiB)) $overheadMiB | ceil | int64 }}
+GOMEMLIMIT IS NOT SET
+  resources.limits.memory is {{ . | quote }}, which this chart cannot turn into
+  a GOMEMLIMIT, so none was set and the Go collector has no limit to work
+  toward. A pod recording sessions then needs a memory limit of at least
+  {{ $factor }} times recording.consolidationBudgetMiB and recording.queuedOutputMiB
+  together plus {{ $overheadMiB }} MiB, which is {{ $minimumMiB }}Mi with the budget at
+  {{ $budgetMiB }} and the queued output at {{ $queuedMiB }}. Write a positive limit in bytes, with a
+  Ki, Mi, Gi, Ti, k, M, G or T suffix, or as an exponent such as 5e8, or set
+  GOMEMLIMIT in extraEnv.
+{{ end }}
+{{- if and (include "sra.needsKnownHosts" .) (not .Values.ssh.knownHosts.existingSecret) (not .Values.ssh.knownHosts.entries) }}
+Connections to your targets will be refused until you trust their host keys.
+  This applies to browser sessions as well as SSH, and each refusal names the fix.
+  Collect a key:  ssh-keyscan -p <port> <target>
+  Check it first: compare its ssh-keygen -lf fingerprint with one read on the
+  target itself, over a path other than the scan's, because whatever answered
+  the scan chose the key.
+  Then set ssh.knownHosts.entries, or point ssh.knownHosts.existingSecret at a
+  secret you manage. Outside production only, ssh.knownHosts.allowUnverifiedNonProduction
+  stops checking host keys instead.
+{{ end }}
+{{- if include "sra.unverifiedTargetHostKeys" . }}
+TARGET HOST KEYS ARE NOT CHECKED - NOT FOR PRODUCTION
+  ssh.knownHosts.allowUnverifiedNonProduction is true, so the bastion accepts
+  any host key from an SSH target, in the browser and on the command line.
+  Anything that answers on a target's address, or intercepts the connection,
+  receives the brokered login and sees the session. Any user allowed to
+  connect can also send a static or rotated item's secret to a host they
+  control. Use this for evaluation only. To check host keys, set
+  ssh.knownHosts.entries and remove the switch.
+{{ end }}
+{{- if and .Values.ssh.enabled (not .Values.ssh.hostKey.existingSecret) }}
+{{- $hostKey := include "sra.hostKeySecretName" . }}
+{{- with include "sra.adoptedHostKeySecret" . }}
+Copied the SSH host key from secret {{ . }}, which this release made under the
+  chart's earlier name, to {{ $hostKey }}, so clients that connected before see the
+  same server. Keep {{ . }} while a rollback to the earlier chart is possible.
+{{- end }}
+Back up secret {{ $hostKey }} - it is this server's SSH identity.
+  It survives uninstall and is reused on reinstall. If you lose it, every client
+  that has connected will refuse to reconnect until they clear the old key from
+  their known_hosts.
+{{ end }}
+{{- if not .Values.ssh.enabled }}
+SSH connections are turned off. To enable, set ssh.enabled=true and
+ssh.caPublicKey to your certificate issuer's public key.
+{{ end }}

@@ -1,4 +1,22 @@
-{{- if eq .Values.sra.enabled true }}
+{{- if (.Values.modernPam | default dict).enabled }}
+{{- $mp := .Values.modernPam }}
+{{- $knownHosts := $mp.ssh.knownHosts }}
+Modern PAM {{ .Subcharts.modernPam.Chart.Version }} is installed beside this gateway. Helm's APP VERSION column shows the gateway's.
+
+NOT FOR PRODUCTION. Use it for evaluation only.
+{{- if not $mp.broker.allowInProcessNonProduction }}
+  The Modern PAM pod will not start until modernPam.broker.allowInProcessNonProduction is true.
+{{- end }}
+{{- if $knownHosts.allowUnverifiedNonProduction }}
+  Target host keys are not checked, because modernPam.ssh.knownHosts.allowUnverifiedNonProduction is true.
+{{- else if and (or $mp.web.enabled $mp.ssh.enabled) (not $knownHosts.existingSecret) (not $knownHosts.entries) }}
+  Every target is refused until its host key is trusted. Collect one with ssh-keyscan -p <port> <target>
+  and list it in modernPam.ssh.knownHosts.entries, or use modernPam.ssh.knownHosts.existingSecret.
+{{- end }}
+{{- if and $mp.ssh.enabled (not $mp.ssh.hostKey.existingSecret) }}
+  Back up secret {{ include "akeyless-gateway.modernPamFullname" . }}-hostkey, this server's SSH identity. Without it, clients refuse to reconnect.
+{{- end }}
+{{- else if eq .Values.sra.enabled true }}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   Akeyless Gateway + Secure Remote Access (SRA)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -1,0 +1,20 @@
+{{- include "sra.compat" . -}}
+{{- /* Two Services. The internal one carries the control API, which the gateway
+       reaches in cluster, and the web console, which the Portal reaches in
+       cluster or through the Ingress, so both stay closed together. The SSH gate
+       has to answer clients outside the cluster, so it has its own Service and
+       type. The remote-desktop engine is on neither: it binds loopback inside the
+       pod, so nothing outside the pod can reach it whether or not the cluster
+       enforces the NetworkPolicy this chart also ships. */ -}}
+{{- /* Checked whether or not the gate is on, so that a values file prepared
+       before a gate is enabled does not turn invalid the moment it is. */ -}}
+{{- include "sra.validateExposure" (dict "field" "control.service" "exposure" .Values.control.service "acknowledged" (include "sra.publishesControl" .) "acknowledgedBy" "control.publishToUntrustedNetworks" "pinsWebPort" .Values.web.enabled) -}}
+{{- include "sra.validateExposure" (dict "field" "ssh.service" "exposure" .Values.ssh.service "publishesOwnPort" true) -}}
+{{- include "sra.validateWebService" . -}}
+{{- $internal := list (dict "name" "control" "port" .Values.control.port "nodePort" .Values.control.service.nodePort) -}}
+{{- if .Values.web.enabled }}{{ $internal = append $internal (dict "name" (include "sra.webPortName" .) "port" .Values.web.port "nodePort" .Values.control.service.webNodePort) }}{{ end }}
+{{ include "sra.service" (dict "root" . "name" (include "sra.fullname" .) "ports" $internal "exposure" .Values.control.service) }}
+{{- if .Values.ssh.enabled }}
+---
+{{ include "sra.service" (dict "root" . "name" (include "sra.sshServiceName" .) "ports" (list (dict "name" "ssh" "port" (include "sra.sshServicePort" .) "nodePort" .Values.ssh.service.nodePort)) "exposure" .Values.ssh.service) }}
+{{- end }}
