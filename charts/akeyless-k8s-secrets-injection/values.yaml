@@ -80,6 +80,8 @@ mutatingWebhook:
     caBundle: ""
     caBundleAnnotations: {}
 debug: false
+# text (default) or json
+logFormat: ""
 
 gatewayCert:
   #  Specifies an existing secret for gateway tls certificate must include:

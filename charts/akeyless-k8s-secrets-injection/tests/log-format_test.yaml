@@ -1,0 +1,24 @@
+suite: akeyless-secrets-injection log format
+release:
+  name: injector
+  namespace: akeyless
+tests:
+  - it: "does not set LOG_FORMAT by default"
+    template: templates/webhook-deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: LOG_FORMAT
+          any: true
+
+  - it: "sets LOG_FORMAT from logFormat"
+    template: templates/webhook-deployment.yaml
+    set:
+      logFormat: json
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: LOG_FORMAT
+            value: json
