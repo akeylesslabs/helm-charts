@@ -14041,6 +14041,24 @@ entries:
     version: 1.0.0
   akeyless-zero-trust-web-access:
   - apiVersion: v2
+    appVersion: 3.0.3
+    created: "2026-12-20T11:25:08.95693891Z"
+    description: A Helm chart for Kubernetes that deploys akeyless-zero-trust-web-access
+    digest: 556a0a5f02ae1c2858b6d0b59990a0ed4956c36727b4c3065a61734183b01989
+    home: https://www.akeyless.io
+    icon: https://akeylesslabs.github.io/helm-charts/assets/logo/akl.jpeg
+    maintainers:
+    - email: support@akeyless.io
+      name: Akeyless
+      url: https://www.akeyless.io
+    name: akeyless-zero-trust-web-access
+    sources:
+    - https://github.com/akeylesslabs/helm-charts/tree/feature/helm_repo/akeyless-zero-trust-web-access
+    type: application
+    urls:
+    - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-zero-trust-web-access-4.0.2/akeyless-zero-trust-web-access-4.0.2.tgz
+    version: 4.0.2
+  - apiVersion: v2
     appVersion: 3.0.1
     created: "2026-11-29T15:22:43.735803585Z"
     description: A Helm chart for Kubernetes that deploys akeyless-zero-trust-web-access
@@ -16335,4 +16353,4 @@ entries:
     urls:
     - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-zero-trust-web-access-1.0.0/akeyless-zero-trust-web-access-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-20T10:10:59.559296096Z"
+generated: "2026-12-20T11:25:08.95909305Z"
