@@ -1,0 +1,232 @@
+suite: akeyless-secrets-injection webhook RBAC
+templates:
+  - templates/webhook-role.yaml
+release:
+  name: injector
+  namespace: akeyless
+tests:
+  - it: "renders four RBAC objects in a fixed order"
+    asserts:
+      - hasDocuments:
+          count: 4
+      - isKind:
+          of: ClusterRole
+        documentIndex: 0
+      - isKind:
+          of: ClusterRoleBinding
+        documentIndex: 1
+      - isKind:
+          of: Role
+        documentIndex: 2
+      - isKind:
+          of: RoleBinding
+        documentIndex: 3
+
+  - it: "still renders the ClusterRole, with no rules, when restartRollout is off"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: akyeless-injector-role
+        documentIndex: 0
+      - equal:
+          path: rules
+          value: []
+        documentIndex: 0
+
+  - it: "keeps only the restartRollout rules in the ClusterRole when restartRollout is on"
+    set:
+      restartRollout.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["apps"]
+              resources: ["deployments", "daemonsets", "statefulsets"]
+              verbs: ["get", "list", "patch", "watch"]
+            - apiGroups: [""]
+              resources: ["namespaces"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["coordination.k8s.io"]
+              resources: ["leases"]
+              verbs: ["get", "list", "patch", "watch", "create", "delete", "update"]
+            - apiGroups: [""]
+              resources: ["events"]
+              verbs: ["patch", "create"]
+        documentIndex: 0
+
+  - it: "keeps the ClusterRoleBinding unchanged"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: akeyless-injector-role-binding
+        documentIndex: 1
+      - equal:
+          path: roleRef
+          value:
+            kind: ClusterRole
+            name: akyeless-injector-role
+            apiGroup: rbac.authorization.k8s.io
+        documentIndex: 1
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: injector-akeyless-secrets-injection
+              namespace: akeyless
+        documentIndex: 1
+
+  - it: "Role allows only watch on the chart's own serving certificate Secret"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: injector-akeyless-secrets-injection-tls-secret
+        documentIndex: 2
+      - equal:
+          path: metadata.namespace
+          value: akeyless
+        documentIndex: 2
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              resourceNames: ["injector-akeyless-secrets-injection"]
+              verbs: ["watch"]
+        documentIndex: 2
+
+  - it: "Role is the same when restartRollout is on"
+    set:
+      restartRollout.enabled: true
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              resourceNames: ["injector-akeyless-secrets-injection"]
+              verbs: ["watch"]
+        documentIndex: 2
+
+  - it: "Role follows existingSecretName"
+    set:
+      mutatingWebhook.tls.existingSecretName: akeyless-injector-tls
+      mutatingWebhook.tls.caBundle: TESTCA
+    asserts:
+      - equal:
+          path: rules[0].resourceNames
+          value: ["akeyless-injector-tls"]
+        documentIndex: 2
+      - equal:
+          path: metadata.name
+          value: injector-akeyless-secrets-injection-tls-secret
+        documentIndex: 2
+
+  - it: "uses the release name alone when it already contains the chart name"
+    release:
+      name: akeyless-secrets-injection-prod
+    asserts:
+      - equal:
+          path: metadata.name
+          value: akeyless-secrets-injection-prod-tls-secret
+        documentIndex: 2
+      - equal:
+          path: rules[0].resourceNames
+          value: ["akeyless-secrets-injection-prod"]
+        documentIndex: 2
+
+  - it: "follows fullnameOverride"
+    set:
+      fullnameOverride: custom
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-tls-secret
+        documentIndex: 2
+      - equal:
+          path: rules[0].resourceNames
+          value: ["custom"]
+        documentIndex: 2
+      - equal:
+          path: roleRef.name
+          value: custom-tls-secret
+        documentIndex: 3
+
+  - it: "Role and RoleBinding follow the release namespace"
+    release:
+      namespace: other-ns
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: other-ns
+        documentIndex: 2
+      - equal:
+          path: metadata.namespace
+          value: other-ns
+        documentIndex: 3
+      - equal:
+          path: subjects[0].namespace
+          value: other-ns
+        documentIndex: 3
+
+  - it: "RoleBinding binds the chart ServiceAccount to the Role"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: injector-akeyless-secrets-injection-tls-secret
+        documentIndex: 3
+      - equal:
+          path: roleRef
+          value:
+            kind: Role
+            name: injector-akeyless-secrets-injection-tls-secret
+            apiGroup: rbac.authorization.k8s.io
+        documentIndex: 3
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: injector-akeyless-secrets-injection
+              namespace: akeyless
+        documentIndex: 3
+
+  - it: "RoleBinding uses serviceAccount.name when create is true"
+    set:
+      serviceAccount.create: true
+      serviceAccount.name: custom-sa
+    asserts:
+      - equal:
+          path: subjects[0].name
+          value: custom-sa
+        documentIndex: 3
+
+  - it: "RoleBinding uses serviceAccount.name when create is false"
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: existing-sa
+    asserts:
+      - equal:
+          path: subjects[0].name
+          value: existing-sa
+        documentIndex: 3
+
+  - it: "both bindings fall back to default when create is false and no name is set"
+    set:
+      serviceAccount.create: false
+    asserts:
+      - equal:
+          path: subjects[0].name
+          value: default
+        documentIndex: 3
+      - equal:
+          path: subjects[0].name
+          value: default
+        documentIndex: 1
+
+  - it: "fails to render when the TLS Secret name would be empty"
+    set:
+      fullnameOverride: "-"
+    asserts:
+      - failedTemplate:
+          errorPattern: "TLS Secret name is empty"

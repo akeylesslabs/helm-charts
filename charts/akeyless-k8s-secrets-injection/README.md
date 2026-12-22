@@ -164,6 +164,13 @@ the control plane can reach the webhook Service.
 Copy the bullets for a chart version into the matching GitHub Release notes when
 publishing that chart.
 
+### Chart 2.9.0
+
+- The webhook's Secret access is limited to `watch` on its serving certificate Secret, in the
+  release namespace.
+  If you override `TLS_SECRET_NAME` or `TLS_SECRET_NAMESPACE` in `env`, grant that `watch`
+  access yourself.
+
 ### Chart 2.8.2
 
 - Sets Chart.appVersion to injector `0.42.1` (dependency and CVE fixes). No chart value
@@ -204,6 +211,10 @@ Set `mutatingWebhook.tls.existingSecretName` to a Secret you manage yourself to 
 off. The chart then stops emitting the Secret, and the rendered output becomes byte-for-byte stable
 across renders. The webhook server watches the Secret and reloads the certificate in place when it
 is rotated, so renewal does not require a pod restart.
+
+The chart grants the webhook `watch` access to its serving certificate Secret only, in the release
+namespace. If you point the webhook at a different Secret by overriding `TLS_SECRET_NAME` or
+`TLS_SECRET_NAMESPACE` in `env`, grant that `watch` access yourself.
 
 Because the chart no longer owns a CA in this mode, you must also tell the API server which CA to
 trust, using either `mutatingWebhook.tls.caBundle` or `mutatingWebhook.tls.caBundleAnnotations`. Rendering fails if
