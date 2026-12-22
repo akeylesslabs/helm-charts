@@ -39,9 +39,8 @@ csi:
 
   image:
     repository: "akeyless/akeyless-csi-provider"
-    # Prefer a pinned release tag (no CrashLoop on bad SecretProviderClass).
-    # Floating "latest" may lag GitHub main.
-    tag: "latest"
+    # Pinned release tag (fail-closed mount errors + Go 1.27.5 CVE fixes).
+    tag: "0.5.4"
     pullPolicy: IfNotPresent
 
   # Optional Azure managed-identity object ID for akeylessAccessType: azure_ad.
