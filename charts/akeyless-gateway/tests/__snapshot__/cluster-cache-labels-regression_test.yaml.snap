@@ -1,0 +1,1508 @@
+Deployment and pod annotations:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      annotations:
+        example.com/owner: platform
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          annotations:
+            example.com/note: kept
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+TLS between the Gateway and the cache:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "0"
+                - --tls-port
+                - "6379"
+                - --tls-auth-clients
+                - "yes"
+                - --tls-cert-file
+                - /opt/akeyless/cache/certs/tls.crt
+                - --tls-key-file
+                - /opt/akeyless/cache/certs/tls.key
+                - --tls-ca-cert-file
+                - /opt/akeyless/cache/certs/ca.crt
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli --tls --cacert /opt/akeyless/cache/certs/ca.crt --cert /opt/akeyless/cache/certs/tls.crt --key /opt/akeyless/cache/certs/tls.key  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli --tls --cacert /opt/akeyless/cache/certs/ca.crt --cert /opt/akeyless/cache/certs/tls.crt --key /opt/akeyless/cache/certs/tls.key  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli --tls --cacert /opt/akeyless/cache/certs/ca.crt --cert /opt/akeyless/cache/certs/tls.crt --key /opt/akeyless/cache/certs/tls.key  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli --tls --cacert /opt/akeyless/cache/certs/ca.crt --cert /opt/akeyless/cache/certs/tls.crt --key /opt/akeyless/cache/certs/tls.key  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+                - mountPath: /opt/akeyless/cache/certs
+                  name: cache-tls
+                  readOnly: true
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+            - name: cache-tls
+              secret:
+                secretName: RELEASE-NAME-akeyless-gateway-crt
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+containerSecurityContext and resources:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "858993459"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 1Gi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+defaults:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+hostUsers false:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          hostUsers: false
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+pdb:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+persistence:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - name: cache-data
+              persistentVolumeClaim:
+                claimName: RELEASE-NAME-akeyless-gateway-cache
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+read-only root filesystem:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+scale out on disconnected mode:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+strictSecurityPolicy:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: false
+                runAsGroup: 1001
+                runAsNonRoot: true
+                runAsUser: 1001
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1001
+            fsGroupChangePolicy: OnRootMismatch
+            runAsGroup: 1001
+            runAsNonRoot: true
+            runAsUser: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP
+tolerations shared with the Gateway:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        component: cache
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      name: RELEASE-NAME-akeyless-gateway-cache
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          component: cache
+          name: RELEASE-NAME-akeyless-gateway-cache-svc
+      template:
+        metadata:
+          labels:
+            component: cache
+            name: RELEASE-NAME-akeyless-gateway-cache-svc
+        spec:
+          containers:
+            - args:
+                - redis-server
+                - --requirepass
+                - $(REDIS_PASSWORD)
+                - --rename-command
+                - FLUSHDB
+                - ""
+                - --rename-command
+                - FLUSHALL
+                - ""
+                - --maxmemory
+                - "1717986918"
+                - --maxmemory-policy
+                - allkeys-lru
+                - --port
+                - "6379"
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: cache-pass
+                      name: RELEASE-NAME-cache-secret
+              image: public.ecr.aws/docker/library/redis:8.6.6-alpine
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      set_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning set liveness_test_key "SUCCESS"
+                      )
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning get liveness_test_key
+                      )
+                      del_response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning del liveness_test_key
+                      )
+                      if [ "$response" != "SUCCESS" ] ; then
+                        echo "Unable to get keys, something is wrong"
+                        echo "$response"
+                        exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              name: RELEASE-NAME-akeyless-gateway-cache
+              ports:
+                - containerPort: 6379
+                  name: cache
+              readinessProbe:
+                exec:
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      #!/usr/bin/env bash -e
+                      response=$(
+                        redis-cli  -a "$REDIS_PASSWORD" --no-auth-warning ping
+                      )
+                      if [ "$response" != "PONG" ] ; then
+                          echo "Unable to get keys, something is wrong"
+                          echo "$response"
+                          exit 1
+                      fi
+                initialDelaySeconds: 5
+                periodSeconds: 5
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - mountPath: /data
+                  name: cache-data
+          securityContext:
+            fsGroup: 1000
+          tolerations:
+            - effect: NoSchedule
+              key: dedicated
+              operator: Equal
+              value: gateway
+          volumes:
+            - emptyDir: {}
+              name: cache-data
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: akeyless-gateway
+        app.kubernetes.io/part-of: akeyless-gateway
+        app.kubernetes.io/version: 0.0.0-regression
+        helm.sh/chart: akeyless-gateway-0.0.0-regression
+      name: RELEASE-NAME-akeyless-gateway-cache-svc
+    spec:
+      ports:
+        - name: cache
+          port: 6379
+          protocol: TCP
+          targetPort: cache
+      selector:
+        component: cache
+        name: RELEASE-NAME-akeyless-gateway-cache-svc
+      type: ClusterIP

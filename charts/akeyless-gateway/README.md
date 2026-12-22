@@ -37,6 +37,26 @@ helm install gateway akeyless/akeyless-gateway
 
 ## Upgrade Notes
 
+### 3.14.0: Claude Workload Identity Federation
+
+Two new values, both off by default, so the upgrade changes nothing unless you enable one. See [Claude Workload Identity Federation](#claude-workload-identity-federation).
+
+- `gateway.anthropicWorkloadIdentity.enabled` mounts an Anthropic-audience token for the Claude target's File token source.
+- `gateway.anthropicWorkloadIdentity.tokenRequest.enabled` creates a Role and RoleBinding named `<release>-akeyless-gateway-token-request` for the Kubernetes token source. They let the Gateway's dedicated service account request tokens for itself only. On the `default` service account the render fails.
+
+Kubernetes only lets a user create a Role that grants permissions the user already holds. So before you enable `tokenRequest`, the user that runs `helm upgrade` needs, in the namespace, permission to create Roles and RoleBindings, and also `create` on `serviceaccounts/token` for the Gateway's service account. Ask the cluster administrator for that narrow permission rather than `escalate` or `bind`.
+
+### 3.13.0: custom CA extends the trust store
+
+From 3.13.0 `gateway.customCA` and `sra.customCA` default to `mode: extend`: the bundle is added to the image trust store. Before 3.13.0 the bundle replaced `/etc/ssl/certs/ca-certificates.crt`.
+
+| Release before the upgrade | Effect of the upgrade to 3.13.0 or later |
+| --- | --- |
+| `customCA.enabled: false` | None. |
+| `customCA.enabled: true`, bundle holds only your CAs | Public roots are trusted again, beside your CAs. The pods restart with the new init container. |
+| `customCA.enabled: true`, bundle holds public roots and your CAs | No change in trust. The pods restart with the new init container. |
+| You need the earlier behaviour | Set `mode: replace`. The pod spec stays as before the upgrade. |
+
 ### 3.12.1: SRA SSH replicas
 
 From 3.12.1 the SRA SSH deployment sets `spec.replicas` from `sra.sshConfig.replicaCount` only when `sra.sshConfig.hpa.enabled` is false, the same as the SRA web and Gateway deployments. Earlier versions did the opposite.
@@ -81,30 +101,132 @@ gateway:
         readOnly: true
 ```
 
-## Custom CA for SRA
+## Claude Workload Identity Federation
 
-Environments that re-sign outbound TLS with an internal CA (a TLS-intercepting proxy) must trust that CA in the SRA components from their first outbound connection. The Gateway has `gateway.customCA`. The SRA web and SSH deployments have their own, `sra.customCA`:
+A Claude target that uses Gateway Cloud Identity presents a Kubernetes service account token to Anthropic. The default token at `/var/run/secrets/kubernetes.io/serviceaccount/token` cannot be sent: its audience is the Kubernetes API server. Pick one of two Token Sources on the target, then set up the Claude Console.
+
+Run the Gateway as a dedicated service account (`globalConfig.serviceAccount.create: true` or `globalConfig.serviceAccount.serviceAccountName`). On `default`, every pod in the namespace that runs as `default` can get the same Anthropic-audience token and pass the rule.
+
+In the Claude Console (Settings → Workload identity), for both sources:
+
+- Register the cluster's service account issuer (`kubectl get --raw /.well-known/openid-configuration` prints it). Anthropic must reach its discovery document and JWKS; on AKS, enable the OIDC issuer first. A cluster whose issuer is not public can use inline keys instead, which must be updated after every signing key rotation.
+- Create a federation rule with subject `system:serviceaccount:<namespace>:<service account>`, audience `https://api.anthropic.com`, and `token_lifetime_seconds` of 1200 or more.
+  The service account comes from `globalConfig.serviceAccount`: `serviceAccountName` when set, otherwise `<release>-akeyless-gateway` with `create: true`, or `default` with `create: false`. Read it from the Deployment, named `<gateway.namePrefix>-<fullname>`: `unified-<release>-akeyless-gateway` by default, or `unified-<release>` when the release name already contains `akeyless-gateway`. Use the actual name if you set `gateway.namePrefix`, `nameOverride` or `fullnameOverride`:
+  `kubectl -n <namespace> get deploy unified-<release>-akeyless-gateway -o jsonpath='{.spec.template.spec.serviceAccountName}'`
+
+### Token Source = Kubernetes (no volume)
+
+With Token Source **Kubernetes** (`wif_identity_token_source: kubernetes`), the Gateway requests a 10-minute token for its own service account, with audience `https://api.anthropic.com`, from the Kubernetes API before every exchange. No volume is mounted. Enable the Role that allows it:
 
 ```yaml
-sra:
-  enabled: true
-  customCA:
-    enabled: true
-    volumeName: "ca-certificates"
-    volumeType: "configMap"   # or "secret"
-    volumeSourceName: "<configmap-or-secret-name>"  # key must be ca-certificates.crt
+globalConfig:
+  serviceAccount:
+    create: true   # service account <release>-akeyless-gateway
+gateway:
+  anthropicWorkloadIdentity:
+    tokenRequest:
+      enabled: true
 ```
 
-The option is **opt-in and default-off**. When false, the deployments are unchanged. When true, the chart:
+See the [3.14.0 upgrade note](#3140-claude-workload-identity-federation) for the permission the `helm upgrade` user needs. Requires the first Gateway release after 5.7.1 that lists the Kubernetes token source for the Claude target in its release notes. Without the Role, saving the target fails with "may not request tokens".
 
-- Mounts the key `ca-certificates.crt` of the named ConfigMap or Secret at `/etc/ssl/certs/ca-certificates.crt` in the SRA web and SSH containers.
-- Fails the render when `volumeSourceName` is empty or `volumeType` is neither `configMap` nor `secret`.
+### Token Source = File (mounted token)
 
-**Notes:**
+The Gateway reads its identity token from `/var/run/secrets/anthropic.com/token`. Enable `gateway.anthropicWorkloadIdentity` to mount a token for Anthropic. This also works on Gateways released before the Kubernetes source:
 
-- The file replaces the image's bundle file. Put in it every CA that signs the traffic the SRA components must trust, including the proxy's CA.
-- `sra.customCA` and `gateway.customCA` are independent. Set both when both components sit behind the proxy.
-- The bundle is read at pod start, and a file mounted with `subPath` is not refreshed in a running pod. Restart the SRA pods after changing the bundle.
+```yaml
+gateway:
+  anthropicWorkloadIdentity:
+    enabled: true
+    # audience: https://api.anthropic.com
+    # expirationSeconds: 600
+```
+
+Requires Gateway 5.7.0 or later (Claude target with Gateway Cloud Identity). Scanning Anthropic with an `org:admin` rule needs the first Gateway release after 5.7.1. On an older Gateway the value only adds an unused file.
+
+If you already mount a token at `/var/run/secrets/anthropic.com` through `gateway.deployment.extraVolumes` and `extraVolumeMounts`, remove that volume and mount before you enable the value. The chart fails the render otherwise, because the API server rejects two mounts at one path.
+
+Keep `expirationSeconds` at 600. Anthropic accepts each token (`jti`) once, and Kubernetes rotates the token after 80% of its lifetime, so a longer lifetime makes refreshes fail until the token rotates. One Gateway token serves one set of Claude federation IDs. After the Gateway process restarts inside the same pod (for example an auto-update), the token in the file was already exchanged, so Anthropic refuses it (`jti_reused`) until the kubelet rotates the file, about 8 minutes with 600 s. A new pod gets a new token and is not affected.
+
+## Custom CA
+
+Environments that re-sign outbound TLS with an internal CA (a TLS-intercepting proxy), or that reach internal services signed by a private CA, must trust that CA from the first outbound connection. The Gateway uses `gateway.customCA`. The SRA web and SSH deployments use `sra.customCA`. The two are independent: set both when both components need the CA.
+
+```yaml
+gateway:
+  customCA:
+    enabled: true
+    mode: "extend"            # or "replace"
+    volumeName: "ca-certificates"
+    volumeType: "configMap"   # or "secret"
+    volumeSourceName: "<configmap-or-secret-name>"
+
+sra:
+  customCA:
+    enabled: true
+    mode: "extend"
+    volumeName: "ca-certificates"
+    volumeType: "configMap"
+    volumeSourceName: "<configmap-or-secret-name>"
+```
+
+| Value | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Off renders nothing for the component. |
+| `mode` | `extend` | How the bundle reaches the container trust store. See [Modes](#modes). |
+| `resources` | `{}` | Requests and limits for the `custom-ca-trust` init container in `extend` mode. Empty gives it the same resources as the component container (`gateway.resources`, `sra.webConfig.resources`, `sra.sshConfig.resources`, with the `strictSecurityPolicy` defaults), so a namespace quota or limit range admits it as it admits that container. An init container does not add to the pod's scheduled requests. |
+| `volumeName` | `ca-certificates` | Name of the pod volume that holds the bundle. |
+| `volumeType` | `configMap` | `configMap` or `secret`, case-insensitive. Any other value fails the render. |
+| `volumeSourceName` | `""` | Name of the ConfigMap or Secret. Required when `enabled` is true. It must have the key `ca-certificates.crt`, which holds one or more PEM certificates. |
+
+### Modes
+
+| | `extend` (default) | `replace` |
+| --- | --- | --- |
+| What the bundle holds | Only your CAs: the proxy CA, internal roots, intermediates. | Every CA the container trusts, public roots included. |
+| Effect on the image trust store | Your CAs are added. The public roots in the image stay trusted. | The bundle is mounted over `/etc/ssl/certs/ca-certificates.crt` and hides the image's file. |
+| Pod changes | An init container, `custom-ca-trust`, runs the same image. It copies `/etc/ssl/certs` and `/usr/local/share/ca-certificates` into `emptyDir` volumes, appends the bundle to `ca-certificates.crt`, and adds it as `custom-ca.crt` for `update-ca-certificates`. The container mounts both volumes. | One `subPath` mount. No init container. |
+| Gateway CA Certificate Store | Works. Certificates added at runtime are added beside your CAs. | `update-ca-certificates` cannot replace the mounted file, so certificates added at runtime do not reach the system trust store. |
+| With `gateway.deployment.readOnlyRootFilesystem` | Supported. The init container fills the same trust volumes, and the image's startup seed does not overwrite the bundle. | Not recommended. The bundle must hold every CA. |
+
+`extend` accepts a full bundle too: roots that are already in the image are trusted twice, which has no effect.
+
+When the Gateway release already uses `/etc/ssl/certs` or `/usr/local/share/ca-certificates`, `gateway.customCA` renders as `replace`, so the pod spec stays as it was. That is the case for a `gateway.deployment.extraVolumeMounts`, `gateway.persistence.mountPath` or `gateway.secretsStore.mountPath` on either path, or a `gateway.deployment.extraVolumes` entry named `etc-ssl-certs` or `usr-local-ca-certificates` without `readOnlyRootFilesystem`. Remove that mount to get `extend`.
+
+In `extend` the init container parses each certificate in the bundle. When a certificate does not parse, it logs a warning and the pod starts as before: `kubectl logs <pod> -c custom-ca-trust` shows `customCA: warning: ... holds N PEM certificates and M parse`. TLS clients skip a certificate that does not parse, so that CA is not trusted. The usual cause is a bundle written on one line, for example with `kubectl create secret --from-literal`: create it with `--from-file` instead, so each `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` marker sits on its own line.
+
+`custom-ca-trust` runs the component's own image, so `extend` needs `/bin/sh`, `cp`, `cat` and `printf` in that image, as the Gateway and SRA images have. The check also uses `awk`, `tr` and `openssl`, and is skipped when the image lacks `awk` or `openssl`. With a custom image that has no shell, the init container fails and the pod does not start: use `mode: replace`.
+
+### Build a bundle for replace mode
+
+Start from the bundle in the image you run, then add your CAs:
+
+```bash
+docker run --rm --entrypoint cat akeyless/gateway:<tag> /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
+cat private-root.crt private-intermediate.crt >> ca-certificates.crt
+kubectl -n <namespace> create configmap <name> --from-file=ca-certificates.crt
+```
+
+Use `akeyless/zero-trust-bastion:<tag>` for the SRA bundle.
+
+### Verify
+
+From a running Gateway pod, check that a public chain and a chain signed by your CA both verify. Pass `-CAfile`: the `openssl` binary in the Gateway image does not read `/etc/ssl` by default, so without it every chain fails to verify.
+
+```bash
+kubectl -n <namespace> exec deploy/<gateway-deployment> -- sh -c \
+  'echo | openssl s_client -CAfile /etc/ssl/certs/ca-certificates.crt -connect <host>:<port> -servername <host> 2>&1 | grep "Verify return code"'
+```
+
+Expect `Verify return code: 0 (ok)` for a public endpoint, for example the message queue on port 5671, and for an internal endpoint signed by your CA.
+
+### Rotate the bundle
+
+The bundle is read when the pod starts. In both modes a changed ConfigMap or Secret does not reach a running pod. Restart the pods after a change:
+
+```bash
+kubectl -n <namespace> rollout restart deployment/<deployment>
+```
 
 ## Extra Objects
 
@@ -146,6 +268,42 @@ extraObjects:
     spec:
       minAvailable: {{ .Values.extraMinAvailable }}
 ```
+
+## Cluster Cache Labels
+
+Admission policies that require a label on every workload (for example a Kyverno policy on Services and Deployments) need it on the standalone cache objects as well. Each key adds labels to one object and defaults to `{}`:
+
+```yaml
+globalConfig:
+  clusterCache:
+    service:
+      labels:
+        example.com/app-id: "1234"
+    deployment:
+      labels:
+        example.com/app-id: "1234"
+    pod:
+      labels:
+        example.com/app-id: "1234"
+```
+
+| Value | Object |
+| --- | --- |
+| `globalConfig.clusterCache.service.labels` | cache Service (`<fullname>-cache-svc`) |
+| `globalConfig.clusterCache.deployment.labels` | cache Deployment (`<fullname>-cache`) |
+| `globalConfig.clusterCache.pod.labels` | cache pod template |
+
+The chart's own labels stay on every object, and a key the chart already sets on that object is refused at render time:
+
+| Value | Refused keys |
+| --- | --- |
+| `pod.labels` | `name`, `component` (the Deployment selector and the cache Service select pods by them) |
+| `deployment.labels` | `name`, `component` and the chart labels |
+| `service.labels` | the chart labels |
+
+The chart labels are `helm.sh/chart` and `app.kubernetes.io/` `name`, `instance`, `version`, `managed-by` and `part-of`. Any other key, `app.kubernetes.io/component` included, is passed through.
+
+`cacheHA` (Redis HA) does not use these values.
 
 ## Strict Security Policy (Kyverno/PSA Compliance)
 
@@ -195,6 +353,42 @@ The feature is **opt-in and default-off**. When false, the deployment is unchang
 - **Logging:** logs go to stdout/stderr (collected by the container runtime). File-based logging to the rootfs is not supported in this mode — including the `LOG_FORWARDING` env that would write `~/.akeyless/logand.conf` (skipped when `READ_ONLY_ROOT_FS=true`).
 - **Splunk forwarder / file-based log forwarding:** not supported under a read-only rootfs.
 - **FIPS:** supported. Under a read-only rootfs the image activates FIPS via `OPENSSL_CONF` and selects the FIPS binary without mutating the rootfs.
+
+## User Namespaces (`hostUsers`) - OpenShift
+
+For OpenShift, or any Kubernetes cluster with user namespaces enabled, you can run the pods in their own Linux user namespace. Container UIDs, including root, then map to an unprivileged range on the node.
+
+```yaml
+gateway:
+  deployment:
+    hostUsers: false
+    securityContext:
+      enabled: true      # OpenShift restricted-v3: pins the Gateway to UID/GID 1001 (see below)
+globalConfig:
+  clusterCache:
+    hostUsers: false     # the standalone cache pod; restricted-v3 rejects pods that do not set it
+sra:
+  webConfig:
+    deployment:
+      hostUsers: false   # only relevant when sra.enabled=true
+```
+
+The feature is **opt-in**. When `hostUsers` is unset, the field is not rendered and the manifest is unchanged. A value of `false` is rendered as `hostUsers: false` in the pod spec.
+
+**Gateway UID/GID (`gateway.deployment.securityContext`):** the Gateway image runs as UID 1001. On OpenShift `restricted-v3` assigns UID 1000 to the pod, which cannot write `/home/akeyless` (owned by `1001:0`), so the Gateway fails to start. Set `gateway.deployment.securityContext.enabled: true` to render `runAsUser: 1001`, `fsGroup: 1001` and `fsGroupChangePolicy: OnRootMismatch`. The block is disabled by default, so existing installs are unchanged. SRA Web already runs as UID 1001 and needs no override.
+
+> **Upgrade note:** the defaults of `gateway.deployment.securityContext.runAsUser` and `fsGroup` changed from `0` to `1001`. If you previously set `securityContext.enabled: true` without your own IDs, the Gateway ran as root and now runs as 1001. Set `runAsUser: 0` and `fsGroup: 0` explicitly to keep the previous behavior. Set `fsGroupChangePolicy: ""` to omit that field.
+
+**Requirements and limitations:**
+
+- The cluster needs user-namespace support: the Kubernetes feature, a container runtime that supports it, and a recent kernel.
+- Every volume the pod mounts must support idmap mounts. This includes `sra.webConfig.persistence.volumes`, `gateway.persistence` and `globalConfig.clusterCache.persistence` when enabled. NFS volumes do not support idmap mounts, so a pod with `hostUsers: false` that mounts one does not start. Use a storage class backed by a filesystem with idmap support, such as ext4, xfs, btrfs or tmpfs, or leave `hostUsers` unset.
+- With `hostUsers: false`, the pod cannot use `hostNetwork`, `hostPID` or `hostIPC`.
+- The SRA SSH bastion (`sra.sshConfig`) is not covered. It needs root, extra capabilities and mounts for its chroot sessions.
+- **Cache:** the `restricted-v3` SCC rejects any pod that does not set `hostUsers: false`, so set `globalConfig.clusterCache.hostUsers: false` as well when the standalone cache is enabled (the default).
+- **Redis HA (`cacheHA.enabled=true`):** the `redis-ha` subchart has no `hostUsers` option, so this chart cannot set it on those pods. They are not admitted by `restricted-v3`. On OpenShift the subchart removes its default `runAsUser`/`fsGroup`, so those pods are expected to run under `restricted-v2`. Verify this on your cluster.
+- On OpenShift, you can pin the SCC with the pod annotation `openshift.io/required-scc: restricted-v3`. The chart does not set it. Add it yourself through `gateway.deployment.pod.annotations` (Gateway), `globalConfig.clusterCache.pod.annotations` (cache) or `sra.webConfig.deployment.annotations` (SRA Web).
+- To verify, check that `/proc/self/uid_map` in the container shows a non-identity mapping.
 
 ## Argo CD Instructions
 When deploying the Akeyless Gateway with Argo CD, follow these instructions:

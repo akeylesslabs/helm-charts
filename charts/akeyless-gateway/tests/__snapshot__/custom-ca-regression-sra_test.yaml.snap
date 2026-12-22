@@ -1,0 +1,230 @@
+sra.customCA and gateway.customCA both replace:
+  1: |
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+sra.customCA off:
+  1: |
+    null
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    null
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+sra.customCA off with a source name set:
+  1: |
+    null
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    null
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+sra.customCA off, strictSecurityPolicy:
+  1: |
+    null
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    null
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+sra.customCA off, strictSecurityPolicy with SRA requests only:
+  1: |
+    null
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    null
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+sra.customCA replace, SRA resources:
+  1: |
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+sra.customCA replace, configMap:
+  1: |
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+sra.customCA replace, secret with a custom volume name:
+  1: |
+    - name: corp-bundle
+      secret:
+        secretName: corp-ca
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - name: corp-bundle
+      secret:
+        secretName: corp-ca
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: corp-bundle
+      subPath: ca-certificates.crt
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: corp-bundle
+      subPath: ca-certificates.crt
+sra.customCA replace, strictSecurityPolicy, image override and cache TLS:
+  1: |
+    - name: gw-signed-ca
+      secret:
+        items:
+          - key: tlsCertificate
+            path: gw-cert.pem
+        secretName: gw-tls
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+  2: |
+    - emptyDir: {}
+      name: config
+    - emptyDir: {}
+      name: creds
+    - name: gw-signed-ca
+      secret:
+        items:
+          - key: tlsCertificate
+            path: gw-cert.pem
+        secretName: gw-tls
+    - configMap:
+        name: corp-ca
+      name: ca-certificates
+    - configMap:
+        name: RELEASE-NAME-cm-creds
+      name: configmap-creds
+  3: |
+    - mountPath: /etc/ssl/certs/gw-cert.pem
+      name: gw-signed-ca
+      subPath: gw-cert.pem
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt
+  4: |
+    - mountPath: /var/akeyless/conf
+      name: config
+    - mountPath: /var/akeyless/creds
+      name: configmap-creds
+    - mountPath: /etc/ssl/certs/gw-cert.pem
+      name: gw-signed-ca
+      subPath: gw-cert.pem
+    - mountPath: /etc/ssl/certs/ca-certificates.crt
+      name: ca-certificates
+      subPath: ca-certificates.crt

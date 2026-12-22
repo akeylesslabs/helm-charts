@@ -14,6 +14,15 @@ globalConfig:
     extraVolumes:
       - name: extra-cache-vol
         emptyDir: {}
+    service:
+      labels:
+        example.com/app-id: ci
+    deployment:
+      labels:
+        example.com/app-id: ci
+    pod:
+      labels:
+        example.com/app-id: ci
 
 gateway:
   service:
