@@ -115,8 +115,12 @@ preflight` in the container after changing the URL.
 `gateway.fromGatewayChart` and publishes its own Service's address in the ConfigMap `<release>-pam-gateway`, with
 its `fullnameOverride`, `nameOverride`, cluster domain, Service port and TLS setting applied, which a subchart
 cannot see. An empty `gateway.url` or `gateway.configUrl` is then read from that ConfigMap when the pod starts,
-and each one you set wins over it. The pod reads it only at start, so after the gateway's name or namespace
-changes, restart this Deployment. A standalone install still needs `gateway.url`.
+and each one you set wins over it. The pod reads it only at start, so after a change to the gateway's name,
+namespace, cluster domain, Service port or TLS setting, restart this Deployment. A standalone install still needs `gateway.url`. With the gateway's TLS off both
+addresses are `http`, so the broker's token and the certificate store cross the cluster network unencrypted, as
+they do with an `http` address you set by hand. With TLS on, the gateway certificate must cover the Service name,
+and `gateway.caBundle` must carry its authority unless that authority is publicly trusted. Trusting the authority
+does not make a certificate valid for a name it does not list.
 
 Set `gateway.configUrl` to the gateway's configuration origin (for example
 `https://<gateway>.<ns>.svc.cluster.local:8000`) so the gateway's certificate store reaches guacd, which a
@@ -129,11 +133,11 @@ the US layout.
 
 ## What the schema refuses
 
-Besides the three required values (`gateway.url` only for a standalone install) and unknown keys, the schema refuses a port outside the valid range, an
-unknown log level, a malformed duration, a gateway URL that does not end in the API path, a CA public key that
-does not start with a key type, and any block the templates read set to `null` (a values file
-deletes a key rather than emptying it). It also refuses combinations that would render something other than what
-the values say:
+Besides the three required values (`gateway.url` only for a standalone install) and unknown keys, the schema
+refuses a port outside the valid range, an unknown log level, a malformed duration, a gateway URL that does not
+end in the API path, a CA public key that does not start with a key type, and any block the templates read set
+to `null` (a values file deletes a key rather than emptying it). It also refuses combinations that would render
+something other than what the values say:
 
 - A routable `control.service.type`, or any `control.service.annotations`, without
   `control.publishToUntrustedNetworks`. An annotation counts because it asks a platform controller to act on the
@@ -351,13 +355,39 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
 ```
 
-**`web.allowedOrigins`.** List the ZT Portal's origin, for example `https://portal.example.com`. The Portal reads
-the console's `/info` cross-origin to pick its launch flow, and `/info` answers with a CORS header only for an
-origin in this list, matched exactly, with no fallback to the `Host` header. Without it the Portal falls back to
-a flow that opens web SSH only, so a web desktop does not launch. A glob entry such as `https://*.example.com`
-works for the WebSocket but never matches `/info`, so list the Portal's origin as written.
+**Which origin to list.** Both Portals, the one on your gateway and the SaaS Portal (`zerotrust.akeyless.io` or
+your region's host), reach the web console through the gateway at `https://<gateway-host>:8000/sra/web-client`.
+The console page then runs on the gateway's origin, and the gateway forwards it under an internal host name, so
+list the gateway's public origin as the browser shows it, for example `https://gateway.example.com:8000`. That one
+entry serves both Portals. Do not list the SaaS Portal host: the gateway already answers its version check, and a
+second answer from the console makes the browser refuse it, so web desktop sessions do not open. If the console is
+reached on its own host instead, through the chart's Ingress, list each Portal origin the browser opens it from.
 
-The WebSocket itself accepts an `Origin` that matches the request's `Host` header with nothing listed.
+**`web.allowedOrigins`.** List each origin as the browser sends it, `scheme://host[:port]`, for example
+`https://gateway.example.com:8000` or `http://portal.example.com:3001`. That full form is the recommended one. A bare
+`host[:port]`, such as `portal.example.com:3001`, is accepted too and matches any scheme the browser sends, plain
+`http` included, which is why the full form is safer. Scheme and host are
+compared without regard to case, a default port (80 for `http`, 443 for `https`) may be written or left out, and a
+bare host with no port matches only a default port. The host matches only itself. A wildcard is never accepted,
+whether `"*"` or a `*` or `?` inside a host such as `https://*.example.com`: the chart refuses it at render, and the
+binary, run under Compose, drops it with a warning like any other malformed entry, so a Portal that reaches the console
+directly, on another origin, launches only from a listed one.
+
+A malformed entry never stops the bastion. The schema refuses an entry with a path or a scheme other than `http`
+or `https` at render, and an entry that still reaches the binary malformed, such as one with a port that is not a
+number, is dropped. The bastion logs one warning naming the entry and why, with the code `AKL-CNFG-004-17`,
+preflight reports `WEB-ORIGINS` as WARN, and the other entries still apply, except as below. A browser on the dropped origin is
+refused, as if the entry were not listed, and a list of nothing but malformed entries means same-origin only.
+An entry carrying a user name or password (an `@`) is dropped, and so is every entry before it, because the
+list is split on commas and a comma inside a password would leave pieces of it behind as entries. The warning says
+so for each, and none of them is logged as written.
+
+One list decides two checks. The Portal reads the console's `/info` cross-origin to pick its launch flow, and
+`/info` answers with a CORS header only for an allowed origin, apart from the gateway's own answer described
+above. Without it the Portal falls back to a flow that
+opens web SSH only, so a web desktop does not launch. Every console WebSocket refuses any other origin with a 403.
+
+Both checks also accept an `Origin` that matches the request's `Host` header with nothing listed.
 ingress-nginx passes the client's `Host` through, so a console opened on the Ingress host needs no entry for its
 own sockets. List the Ingress origin, for example `https://pam.example.com`, when the controller rewrites `Host`
 (ingress-nginx's `upstream-vhost` annotation does), and list any other origin whose pages open a socket to the
@@ -446,6 +476,11 @@ recording:
 
 - The schema refuses `enabled` without the bucket, the region and the Secret. A bucket that refuses the write
   stops the pod at start with `AKL-NET-001-08` (`RECORDING-REACH`).
+- Each recorded session gets a `session.recording_finished` audit record saying whether its recording reached
+  the bucket whole, with what was lost. Alert on a final record whose `verdict` is `incomplete`, or on none an
+  hour past `session.ended`, never on an interim one. A final record the audit writer refuses or does not take
+  before shutdown is not retried, so that alert is what catches it. The fields and the timing are in the
+  [compose README](https://github.com/akeylesslabs/modern-pam/blob/main/deploy/compose/README.md#session-recording).
 - The Secret is mounted read-only as files, and the credential variables are refused in `extraEnv`, so a
   credential never sits in a values file or the pod spec. Name its keys in `s3.accessKeyIdKey`,
   `s3.secretAccessKeyKey` and, for a temporary credential set only, `s3.sessionTokenKey`. A key rotated in the
@@ -470,8 +505,8 @@ recording:
   start, so a changed password needs a restart, and the two credential variables are refused in `extraEnv`.
   The upload tunnels through the proxy and verifies the bucket inside, and a proxy that is down, refuses the
   credentials or intercepts TLS fails `RECORDING-REACH` at start. Over an `http://` proxy the credentials cross
-  to the proxy in the clear. An `https://` proxy must present a certificate the system roots trust, because the
-  upload verifies it against those roots and takes no private CA for it.
+  to the proxy in the clear. An `https://` proxy must present a certificate the system roots or the gateway
+  certificate store trust, because the upload verifies it as it verifies the destination.
 - **Azure Blob Storage** in place of S3: set `destination: azure-blob` and the `azure` block. No Azure
   credential goes in values or a Secret. The bastion writes as the app `azure.clientId` names, and the broker
   has the Akeyless Azure AD dynamic secret `azure.credentialItem` mint it a short-lived client secret. The
@@ -534,6 +569,11 @@ out for your values.
   `captureKeystrokes`, `s3.bucket`, `s3.region`, `s3.keyPrefix`. Credentials move too, as a Secret named in
   `recording.s3.existingSecret` and never as values. The three credential variables are refused in `extraEnv`
   inline or through `valueFrom`.
+- **Wildcard allowed origins.** An entry in `web.allowedOrigins` holding `*` or `?`, whether `"*"` or a glob such
+  as `https://*.example.com`, is refused at render, naming `/web/allowedOrigins`, so `helm upgrade` with a values
+  file holding one fails before any pod changes. Earlier charts rendered it, and the bastion honoured it for the
+  console WebSockets. List the gateway's public origin instead, for example `https://gateway.example.com:8000`, or each
+  Portal origin when the Portal reaches the console directly through the Ingress.
 - **`GOMEMLIMIT`.** See Sizing. One already set in `extraEnv` still applies.
 - **Use your values file, not `--reuse-values`.** Pass the file, or use `--reset-then-reuse-values`.
   `--reuse-values` renders new templates against the previous chart's defaults, so a block added since is
@@ -657,8 +697,8 @@ Do not look for a 503 on `/readyz`. The readiness probe covers only the startup 
 preflight run. A failing gateway, a wrong gateway URL or a bad broker credential fail preflight, and a failed
 preflight is **fatal**, so the process exits and the pod crash-loops rather than sitting unready. Read the
 container's last log lines: the boot failure names the reason and preflight prints a coded result per check.
-`modern-pam preflight` and `modern-pam doctor` give the same checks with remediation, but a crash-looping pod cannot be exec'd
-into, so the logs are usually the only route.
+`modern-pam preflight` reruns the V2 checks with remediation, but a crash-looping pod cannot be exec'd into, so the
+logs are usually the only route. `modern-pam doctor` is a different tool: it checks a V1 bastion deployment before a move to V2.
 
 The pod names the bastion container `akeyless-modern-pam` as its default, so `kubectl logs` and `kubectl exec`
 reach it without `-c`. guacd's logs need `-c guacd`.

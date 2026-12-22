@@ -19,4 +19,4 @@ name: akeyless-modern-pam
 sources:
 - https://github.com/akeylesslabs/modern-pam
 type: application
-version: 0.12.0-dev-0979239
+version: 0.12.0-dev-d13756c

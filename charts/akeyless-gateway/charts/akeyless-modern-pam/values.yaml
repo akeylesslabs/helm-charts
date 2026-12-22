@@ -85,7 +85,8 @@ gateway:
   # publishes the gateway addresses it derives, with its own name overrides applied, in
   # a ConfigMap named <release>-pam-gateway, and an empty url or configUrl is read from
   # there when the pod starts. The pod reads it only then, so after a change to the
-  # gateway's name, namespace or cluster domain, restart this Deployment.
+  # gateway's name, namespace, cluster domain, Service port or TLS setting, restart
+  # this Deployment.
   fromGatewayChart: false
   # Additive private-CA trust for outbound TLS. The file form is the only one
   # offered: an inline PEM would travel through a values file and past the
@@ -241,6 +242,15 @@ web:
     nodePort: null
     loadBalancerSourceRanges: []
     externalTrafficPolicy: ""
+  # Browser origins allowed to read /info and open a console WebSocket. Write
+  # each as the browser sends it, for example https://gateway.example.com:8000.
+  # Behind the gateway, list its public origin only, never the SaaS Portal
+  # host, which the README explains. A
+  # bare host[:port] is accepted too and matches any scheme, plain http
+  # included. A wildcard, "*" or *.example.com, is refused at render. Empty
+  # means same-origin only. A malformed entry is dropped with a warning, and
+  # the bastion keeps running with the others. An entry holding an "@" is
+  # dropped together with every entry before it.
   allowedOrigins: []
 
 # An Ingress in front of the web console, off by default. No rule field names a

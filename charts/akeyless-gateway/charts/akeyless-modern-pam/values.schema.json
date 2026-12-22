@@ -241,10 +241,7 @@
           "description": "Extra SSH arguments for every SSH session whose launch passes none, as SSH_EXTRA_ARGS did on the previous bastion. Arguments a launch passes replace them whole. Empty renders nothing."
         },
         "allowAgentForwarding": {
-          "type": [
-            "boolean",
-            "null"
-          ],
+          "type": ["boolean", "null"],
           "description": "Serves a session that asks an agent holding the brokered key, as the previous bastion did. Null renders nothing and leaves forwarding off."
         },
         "hostKey": {
@@ -338,7 +335,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^https?://"
+            "pattern": "^(https?://)?[^/\\s*?]+/?$"
           }
         }
       },
@@ -522,31 +519,19 @@
           "type": "boolean"
         },
         "captureKeystrokes": {
-          "type": [
-            "boolean",
-            "null"
-          ],
+          "type": ["boolean", "null"],
           "description": "Adds the keys typed for each line, including what a terminal hid. Off unless a reviewed policy needs it."
         },
         "captureOutput": {
-          "type": [
-            "boolean",
-            "null"
-          ],
+          "type": ["boolean", "null"],
           "description": "Keeps output lines and browser desktops. Null follows the gateway, or the process default (on)."
         },
         "masking": {
-          "type": [
-            "boolean",
-            "null"
-          ],
+          "type": ["boolean", "null"],
           "description": "Applies the built-in secret rules. Null follows the gateway, or the process default (on)."
         },
         "hideNotification": {
-          "type": [
-            "boolean",
-            "null"
-          ],
+          "type": ["boolean", "null"],
           "description": "Hides the recording notice and the AUDITED badge, keystroke capture included. Null follows the gateway's hide setting, or the process default (shown)."
         },
         "consolidationBudgetMiB": {

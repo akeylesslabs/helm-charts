@@ -256,7 +256,7 @@ tests:
       modernPam.enabled: true
     asserts:
       - matchRegexRaw:
-          pattern: Modern PAM 0\.12\.0-dev-0979239 is installed
+          pattern: Modern PAM 0\.12\.0-dev-d13756c is installed
         template: templates/NOTES.txt
       - matchRegexRaw:
           pattern: will not start until modernPam.broker.allowInProcessNonProduction is true
