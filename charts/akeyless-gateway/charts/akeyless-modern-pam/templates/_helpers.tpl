@@ -120,7 +120,7 @@ at install. Refused here instead, naming the longest release name this chart's n
 {{- define "sra.validateNameLength" -}}
 {{- $limit := 63 -}}
 {{- $longest := include "sra.sshServiceName" . -}}
-{{- if gt (len $longest) $limit -}}
+{{- if and (include "sra.sshServed" .) (gt (len $longest) $limit) -}}
 {{- if .Values.fullnameOverride -}}
 {{- fail (printf "fullnameOverride makes the Service name %s %d characters, past the %d Kubernetes allows. Use a fullnameOverride of at most %d characters." $longest (len $longest) $limit (sub $limit (sub (len $longest) (len (include "sra.fullname" .))))) -}}
 {{- else -}}

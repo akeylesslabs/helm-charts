@@ -25,6 +25,7 @@ replicaCount: 1
 # 16 workers, so a larger backlog with slow revokes can still be cut off.
 terminationGracePeriodSeconds: 45
 
+# The bastion image reference: repository, tag or digest, and pull policy.
 image:
   # The public beta image. Every release copies it here by digest from the registry that built it.
   repository: docker.io/akeyless/modern-pam
@@ -46,20 +47,25 @@ podDisruptionBudget:
 # only for a private registry.
 imagePullSecrets: []
 
+# Replaces the chart name in rendered object names.
 nameOverride: ""
+# Replaces the whole rendered name, release name included. Limited to 63 characters minus the SSH Service suffix.
 fullnameOverride: ""
 
+# The ServiceAccount the pod runs as. It is created unless create is false.
 serviceAccount:
   create: true
   name: ""
   annotations: {}
 
+# Log verbosity of the bastion process.
 logLevel: info
 
 # A session's deadline when its credential carries no lease. A credential's own
 # lease is the deadline of its session and may exceed this value.
 defaultSessionTTL: 8h
 
+# How Modern PAM reaches the Akeyless gateway: an address, or a wait for the gateway to answer.
 gateway:
   # Required for a standalone install. Bundled in the gateway chart, empty takes the
   # address that chart derives from its own Service, and a value here overrides it.
@@ -105,6 +111,7 @@ gateway:
     # How long the init step waits before it fails and the pod tries again.
     timeout: 5m
 
+# The broker identity and secret Modern PAM authenticates with.
 broker:
   accessId: ""
   # The broker access key never appears in values, only the name of a Secret
@@ -120,6 +127,7 @@ broker:
   # it cannot arrive as an unreviewed environment variable.
   allowInProcessNonProduction: false
 
+# The control port and its Service, used by the gateway to start sessions.
 control:
   port: 9900
   # The session-brokering API. The gateway reaches it on the in-cluster
@@ -148,6 +156,7 @@ control:
   # that authenticates before it answers.
   publishToUntrustedNetworks: false
 
+# The SSH gate: its listener, host key, trust for target host keys and Service.
 ssh:
   # Opt-in. The gate is served only with a CA public key, see caPublicKey below.
   enabled: false
@@ -229,6 +238,7 @@ ssh:
     # listed key would win and the switch would do nothing.
     allowUnverifiedNonProduction: false
 
+# The web listener for browser sessions, with its optional Ingress.
 web:
   enabled: true
   port: 8888
@@ -421,15 +431,22 @@ resources:
 livenessProbe:
   initialDelaySeconds: 5
   periodSeconds: 15
+# Readiness probe of the bastion container.
 readinessProbe:
   initialDelaySeconds: 5
   periodSeconds: 10
 
+# Extra annotations on the pod.
 podAnnotations: {}
+# Extra labels on the pod.
 podLabels: {}
+# Node selector for the pod.
 nodeSelector: {}
+# Tolerations for the pod.
 tolerations: []
+# Affinity rules for the pod.
 affinity: {}
+# Topology spread constraints for the pod.
 topologySpreadConstraints: []
 
 # Free-form environment for the bastion container. The schema rejects the

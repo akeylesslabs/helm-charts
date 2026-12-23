@@ -137,7 +137,7 @@ modernPam:
 | `replicaCount` | Modern PAM runs one replica, and a larger number is refused with the reason | `1` |
 | `podDisruptionBudget.enabled` | A budget that allows one disruption | `false` |
 | `extraEnv` | Extra environment variables. Settings Modern PAM manages itself are refused here | none |
-| `image.digest` | The bastion image, pinned by digest | set by the bundled chart |
+| `image.digest` | The bastion image, pinned by digest. A released chart carries the digest its release signed | empty in this snapshot |
 
 - **Modern PAM finds this gateway by itself.** The chart writes the gateway Service's address to the ConfigMap
   `<release>-pam-gateway`, as `http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway.service.port>`
