@@ -2,6 +2,20 @@ apiVersion: v1
 entries:
   akeyless-api-gateway:
   - apiVersion: v2
+    appVersion: 5.10.0
+    created: "2026-12-23T09:46:34.546690092Z"
+    description: A Helm chart for Kubernetes that deploys akeyless-api-gateway
+    digest: f64d15bfdaa861551a208c1a88231d596503068d86cdbbb644c894cd95b8493f
+    maintainers:
+    - email: support@akeyless.io
+      name: Akeyless
+      url: https://www.akeyless.io
+    name: akeyless-api-gateway
+    type: application
+    urls:
+    - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-api-gateway-1.62.37/akeyless-api-gateway-1.62.37.tgz
+    version: 1.62.37
+  - apiVersion: v2
     appVersion: 5.9.0
     created: "2026-12-10T12:46:34.898197463Z"
     description: A Helm chart for Kubernetes that deploys akeyless-api-gateway
@@ -3894,6 +3908,33 @@ entries:
     - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-csi-provider-1.0.0/akeyless-csi-provider-1.0.0.tgz
     version: 1.0.0
   akeyless-gateway:
+  - annotations:
+      gatewayVersion: 5.10.0
+      sraVersion: 3.8.2
+    apiVersion: v2
+    appVersion: 5.10.0_3.8.2
+    created: "2026-12-23T09:46:34.802560067Z"
+    dependencies:
+    - alias: cacheHA
+      condition: cacheHA.enabled
+      name: redis-ha
+      repository: https://dandydeveloper.github.io/charts/
+      version: 4.35.10
+    description: A Helm chart for Kubernetes that deploys akeyless-gateway
+    digest: 04be5a333af092fc7eaa14f5c9dc3585e8d67cb90490cdaf015853352fb55658
+    icon: https://akeyless-908832575.imgix.net/wp-content/uploads/2024/03/akeyless-2024.png?auto=format%2Ccompress&fm=webp&ixlib=php-3.3.0
+    keywords:
+    - akeyless-gateway
+    - sra
+    maintainers:
+    - email: support@akeyless.io
+      name: Akeyless
+      url: https://www.akeyless.io
+    name: akeyless-gateway
+    type: application
+    urls:
+    - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-gateway-3.17.4/akeyless-gateway-3.17.4.tgz
+    version: 3.17.4
   - annotations:
       gatewayVersion: 5.9.0
       sraVersion: 3.8.2
@@ -16368,4 +16409,4 @@ entries:
     urls:
     - https://github.com/akeylesslabs/helm-charts/releases/download/akeyless-zero-trust-web-access-1.0.0/akeyless-zero-trust-web-access-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-20T12:19:00.121220201Z"
+generated: "2026-12-23T09:46:34.804773327Z"
