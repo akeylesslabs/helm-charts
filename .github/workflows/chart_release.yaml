@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      released_charts: ${{ steps.detect.outputs.released_charts }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,9 +46,116 @@ jobs:
           helm repo update
 
       - name: Run chart-releaser
+        id: releaser
         uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
         env:
           CR_TOKEN: "${{ steps.akeyless-ci.outputs.token }}"
+
+      - name: Detect released charts for artifact catalog
+        id: detect
+        env:
+          CHANGED_CHARTS: ${{ steps.releaser.outputs.changed_charts }}
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const chartToService = {
+            'akeyless-api-gateway': 'helm-api-gateway',
+            'akeyless-csi-provider': 'helm-csi',
+            'akeyless-gateway': 'helm-gateway',
+            'akeyless-secrets-injection': 'helm-secrets',
+            'akeyless-sra': 'helm-sra',
+            'akeyless-ssh-proxy': 'helm-ssh-proxy',
+            'akeyless-zero-trust-bastion': 'helm-zt-bastion',
+            'akeyless-zero-trust-web-access': 'helm-zt-web',
+          };
+
+          const parseField = (text, field) => {
+            const m = new RegExp(`^${field}:\\s*["']?([^"'\\s#]+)["']?`, 'm').exec(text);
+            return m ? m[1] : null;
+          };
+
+          const dirs = (process.env.CHANGED_CHARTS || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+          const released = [];
+          for (const dir of dirs) {
+            const file = path.join(dir, 'Chart.yaml');
+            if (!fs.existsSync(file)) continue;
+            const text = fs.readFileSync(file, 'utf8');
+            const chart = parseField(text, 'name');
+            const version = parseField(text, 'version');
+            const serviceId = chart && chartToService[chart];
+            if (!serviceId || !version) continue;
+            released.push({ service_id: serviceId, chart, version });
+          }
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `released_charts=${JSON.stringify(released)}\n`);
+          EOF
+
+  publish-catalog:
+    name: Publish catalog (${{ matrix.chart.service_id }})
+    needs: [ release ]
+    if: needs.release.result == 'success' && needs.release.outputs.released_charts != '[]' && needs.release.outputs.released_charts != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJson(needs.release.outputs.released_charts) }}
+    steps:
+      - name: Build catalog release payload
+        env:
+          CHART: ${{ matrix.chart.chart }}
+          VERSION: ${{ matrix.chart.version }}
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs');
+
+          const chart = process.env.CHART;
+          const version = process.env.VERSION;
+          const file = `${chart}-${version}.tgz`;
+          const release = {
+            version,
+            date: new Date().toISOString().slice(0, 10),
+            summary: `Chart ${chart} ${version}`,
+            changes: [],
+            packages: {
+              helm: [
+                {
+                  file,
+                  label: file,
+                  href: `https://github.com/akeylesslabs/helm-charts/releases/download/${chart}-${version}/${file}`,
+                  size: null,
+                },
+              ],
+            },
+          };
+          fs.writeFileSync('release.json', `${JSON.stringify(release, null, 2)}\n`);
+          EOF
+
+      - name: Publish catalog entry (staging)
+        uses: akeylesslabs/publish-artifact-catalog-action@0eccb344770f50694749c0dd5c69dbf79e93c198 # v1.0.0
+        with:
+          bucket: ${{ secrets.ARTIFACT_CATALOG_STAGING_BUCKET }}
+          service_id: ${{ matrix.chart.service_id }}
+          workload_identity_provider: ${{ secrets.ARTIFACT_CATALOG_WIF_PROVIDER }}
+          service_account: ${{ secrets.ARTIFACT_CATALOG_STAGING_SA }}
+          release_file: release.json
+
+      - name: Publish catalog entry (production)
+        uses: akeylesslabs/publish-artifact-catalog-action@0eccb344770f50694749c0dd5c69dbf79e93c198 # v1.0.0
+        with:
+          bucket: ${{ secrets.ARTIFACT_CATALOG_PRODUCTION_BUCKET }}
+          service_id: ${{ matrix.chart.service_id }}
+          workload_identity_provider: ${{ secrets.ARTIFACT_CATALOG_WIF_PROVIDER }}
+          service_account: ${{ secrets.ARTIFACT_CATALOG_PRODUCTION_SA }}
+          release_file: release.json
 
   update-latest-helm-chart-version:
     if: github.event_name == 'deployment' && github.event.deployment.task == 'update-latest-version'
