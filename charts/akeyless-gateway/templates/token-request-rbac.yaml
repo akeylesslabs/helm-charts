@@ -1,6 +1,6 @@
 {{/* Lets the Gateway's own service account request tokens for itself (Claude target with Token Source = Kubernetes, HashiCorp Vault target with JWT login). Only for a dedicated service account: on "default" every pod in the namespace would get the same identity. gateway.anthropicWorkloadIdentity.tokenRequest.enabled is the deprecated name of the same value. */}}
 {{- $enabled := ((.Values.globalConfig.serviceAccount).tokenRequest).enabled }}
-{{- if or $enabled ((.Values.gateway.anthropicWorkloadIdentity).tokenRequest).enabled }}
+{{- if or $enabled (((.Values.gateway.anthropicWorkloadIdentity).tokenRequest).enabled | default false) }}
 {{- $sa := include "akeyless-gateway.getServiceAccountName" . }}
 {{- if eq $sa "default" }}
 {{- fail (printf "%s needs a dedicated service account: set globalConfig.serviceAccount.create: true or globalConfig.serviceAccount.serviceAccountName" (ternary "gateway.anthropicWorkloadIdentity.tokenRequest.enabled" "globalConfig.serviceAccount.tokenRequest.enabled" (empty $enabled))) }}
