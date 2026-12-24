@@ -73,6 +73,11 @@ globalConfig:
     create: false
     serviceAccountName:
     annotations:
+    ## Lets the Gateway request Kubernetes tokens for its own service account. Needed for a Claude target with
+    ## Token Source = Kubernetes and for a HashiCorp Vault target with JWT login. Needs a dedicated service
+    ## account (create: true or serviceAccountName). See README.
+    tokenRequest:
+      enabled: false
 
   ## This is the actual name of the cluster as in account/access-id/clusterName
   ##
@@ -596,10 +601,7 @@ gateway:
     enabled: false
     audience: https://api.anthropic.com
     expirationSeconds: 600
-    ## Token Source = Kubernetes: lets the Gateway get Anthropic tokens from Kubernetes.
-    ## Needs a dedicated service account (globalConfig.serviceAccount).
-    tokenRequest:
-      enabled: false
+    ## Token Source = Kubernetes: set globalConfig.serviceAccount.tokenRequest.enabled instead.
 
   secretsStore:
     # Enable Secret Store CSI integration
