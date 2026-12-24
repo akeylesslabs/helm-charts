@@ -144,7 +144,8 @@ modernPam:
   with `/api/v2` for the API, and `https` when `globalConfig.TLSConf.enabled` is true. `<gateway-service>` is the
   gateway's own name, so `fullnameOverride` and `nameOverride` apply, and `<cluster-domain>` is `clusterDomain`,
   `cluster.local` by default. Modern PAM reads it when its pod starts, so after you change any of those, restart it
-  with `kubectl -n <namespace> rollout restart deployment/<release>-akeyless-modern-pam`. Set `modernPam.gateway.url`
+  with `kubectl -n <namespace> rollout restart deployment -l app.kubernetes.io/instance=<release>,app.kubernetes.io/name=akeyless-modern-pam`,
+  which finds it under any `modernPam.fullnameOverride`. Set `modernPam.gateway.url`
   or `modernPam.gateway.configUrl` only to reach the gateway another way, and each one you set wins over its derived
   address. With the gateway's TLS on, Modern PAM checks the gateway certificate against that Service name, so the
   certificate must cover it and its CA goes in `modernPam.gateway.caBundle.existingSecret`, or set both URLs to an

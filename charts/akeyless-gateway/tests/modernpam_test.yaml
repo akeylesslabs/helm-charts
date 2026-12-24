@@ -282,6 +282,29 @@ tests:
           pattern: Every target is refused until its host key is trusted
         template: templates/NOTES.txt
 
+  - it: notes print no host key warning and no backup hint when SSH is on without a CA key and the web console is off
+    set:
+      modernPam.enabled: true
+      modernPam.web.enabled: false
+      modernPam.ssh.enabled: true
+    asserts:
+      - notMatchRegexRaw:
+          pattern: Every target is refused
+        template: templates/NOTES.txt
+      - notMatchRegexRaw:
+          pattern: Back up secret
+        template: templates/NOTES.txt
+
+  - it: notes print the host key backup hint once the SSH gate is really served
+    set:
+      modernPam.enabled: true
+      modernPam.ssh.enabled: true
+      modernPam.ssh.caPublicKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    asserts:
+      - matchRegexRaw:
+          pattern: Back up secret
+        template: templates/NOTES.txt
+
   - it: notes drop the host key warning once a host key is listed
     set:
       modernPam.enabled: true
