@@ -57,24 +57,13 @@ jobs:
           CHANGED_CHARTS: ${{ steps.releaser.outputs.changed_charts }}
         run: |
           node - <<'EOF'
+          const { execFileSync } = require('node:child_process');
           const fs = require('node:fs');
           const path = require('node:path');
 
-          const chartToService = {
-            'akeyless-api-gateway': 'helm-api-gateway',
-            'akeyless-csi-provider': 'helm-csi',
-            'akeyless-gateway': 'helm-gateway',
-            'akeyless-secrets-injection': 'helm-secrets',
-            'akeyless-sra': 'helm-sra',
-            'akeyless-ssh-proxy': 'helm-ssh-proxy',
-            'akeyless-zero-trust-bastion': 'helm-zt-bastion',
-            'akeyless-zero-trust-web-access': 'helm-zt-web',
-          };
-
-          const parseField = (text, field) => {
-            const m = new RegExp(`^${field}:\\s*["']?([^"'\\s#]+)["']?`, 'm').exec(text);
-            return m ? m[1] : null;
-          };
+          const chartToService = JSON.parse(
+            fs.readFileSync('.github/scripts/artifact_catalog/targets.json', 'utf8'),
+          );
 
           const dirs = (process.env.CHANGED_CHARTS || '')
             .split(',')
@@ -85,9 +74,13 @@ jobs:
           for (const dir of dirs) {
             const file = path.join(dir, 'Chart.yaml');
             if (!fs.existsSync(file)) continue;
-            const text = fs.readFileSync(file, 'utf8');
-            const chart = parseField(text, 'name');
-            const version = parseField(text, 'version');
+            const meta = JSON.parse(
+              execFileSync('yq', ['-o=json', 'explode(.) | pick(["name", "version"])', file], {
+                encoding: 'utf8',
+              }),
+            );
+            const chart = typeof meta.name === 'string' ? meta.name.trim() : '';
+            const version = meta.version == null ? '' : String(meta.version).trim();
             const serviceId = chart && chartToService[chart];
             if (!serviceId || !version) continue;
             released.push({ service_id: serviceId, chart, version });
