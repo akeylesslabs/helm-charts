@@ -615,6 +615,21 @@ gateway:
 
 
 ######################################################
+## Modern PAM, the bundled akeyless-modern-pam chart. Off by default, and refused together with sra.enabled.
+## Every other modernPam key belongs to that chart. The README section "Modern PAM" lists them and the required ones.
+modernPam:
+  enabled: false
+  ## The alias would give mixed case object names, so this keeps them <release>-akeyless-modern-pam.
+  nameOverride: akeyless-modern-pam
+  ## How Modern PAM reaches this gateway.
+  gateway:
+    ## Modern PAM finds this gateway by itself: the ConfigMap <release>-pam-gateway holds the address derived from
+    ## the gateway Service, with fullnameOverride, nameOverride, clusterDomain, gateway.service.port and the TLS
+    ## setting applied. Set modernPam.gateway.url or modernPam.gateway.configUrl only to override one of them.
+    fromGatewayChart: true
+
+
+######################################################
 ## Default values for akeyless-secure-remote-access ##
 ######################################################
 
