@@ -1,0 +1,10 @@
+{
+  "akeyless-api-gateway": "helm-api-gateway",
+  "akeyless-csi-provider": "helm-csi",
+  "akeyless-gateway": "helm-gateway",
+  "akeyless-secrets-injection": "helm-secrets",
+  "akeyless-sra": "helm-sra",
+  "akeyless-ssh-proxy": "helm-ssh-proxy",
+  "akeyless-zero-trust-bastion": "helm-zt-bastion",
+  "akeyless-zero-trust-web-access": "helm-zt-web"
+}
