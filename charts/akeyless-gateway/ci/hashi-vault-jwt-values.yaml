@@ -4,6 +4,11 @@ globalConfig:
   gatewayAuth:
     gatewayAccessType: access_key
     gatewayCredentialsExistingSecret: akeyless-auth
+  clusterCache:
+    resources:
+      requests:
+        # ct install keeps every release running, and their CPU requests already fill the CI node.
+        cpu: "0"
 
 gateway:
   service:
