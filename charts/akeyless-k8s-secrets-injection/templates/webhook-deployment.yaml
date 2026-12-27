@@ -48,6 +48,9 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if and .Values.logFormat (not (has .Values.logFormat (list "text" "json"))) }}
+{{- fail "logFormat must be text or json" }}
+{{- end }}
 apiVersion: apps/v1
 kind: {{ include "deployment.type" $ }}
 metadata:
