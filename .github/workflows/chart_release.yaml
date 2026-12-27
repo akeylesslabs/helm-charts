@@ -133,7 +133,7 @@ jobs:
           EOF
 
       - name: Publish catalog entry (staging)
-        uses: akeylesslabs/publish-artifact-catalog-action@0eccb344770f50694749c0dd5c69dbf79e93c198 # v1.0.0
+        uses: akeylesslabs/publish-artifact-catalog-action@5183317c0cbb85031dbfa4c90cccc944bbda9875 # v1.0.1
         with:
           bucket: ${{ secrets.ARTIFACT_CATALOG_STAGING_BUCKET }}
           service_id: ${{ matrix.chart.service_id }}
@@ -142,7 +142,7 @@ jobs:
           release_file: release.json
 
       - name: Publish catalog entry (production)
-        uses: akeylesslabs/publish-artifact-catalog-action@0eccb344770f50694749c0dd5c69dbf79e93c198 # v1.0.0
+        uses: akeylesslabs/publish-artifact-catalog-action@5183317c0cbb85031dbfa4c90cccc944bbda9875 # v1.0.1
         with:
           bucket: ${{ secrets.ARTIFACT_CATALOG_PRODUCTION_BUCKET }}
           service_id: ${{ matrix.chart.service_id }}
