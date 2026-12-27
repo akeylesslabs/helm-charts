@@ -37,9 +37,9 @@ helm install gateway akeyless/akeyless-gateway
 
 ## Upgrade Notes
 
-### 3.18.0: general value for the token request Role
+### 3.18.0: JWT login for HashiCorp Vault targets
 
-`globalConfig.serviceAccount.tokenRequest.enabled` replaces `gateway.anthropicWorkloadIdentity.tokenRequest.enabled`, because more than one target type needs it. It creates the same Role and RoleBinding with the same names. The old value is deprecated but still works, so the upgrade changes nothing. To move, set the new value and remove the old one in the same upgrade. See [Service Account Token Request](#service-account-token-request).
+One new value, `gateway.hashiVaultJWT.enabled`, off by default, so the upgrade changes nothing unless you enable it. See [HashiCorp Vault JWT Login](#hashicorp-vault-jwt-login).
 
 ### 3.14.0: Claude Workload Identity Federation
 
@@ -105,27 +105,6 @@ gateway:
         readOnly: true
 ```
 
-## Service Account Token Request
-
-Some targets need a Kubernetes token that the Gateway requests for its own service account, with an audience made for that target:
-
-| Target | Audience |
-| --- | --- |
-| Claude, with Token Source **Kubernetes** | `https://api.anthropic.com` |
-| HashiCorp Vault, with JWT login (needs a Gateway release that lists it in its release notes) | `vault` |
-
-Enable the Role that allows it. It lets the Gateway's service account request tokens for itself only:
-
-```yaml
-globalConfig:
-  serviceAccount:
-    create: true   # service account <release>-akeyless-gateway
-    tokenRequest:
-      enabled: true
-```
-
-It needs a dedicated service account (`create: true` or `serviceAccountName`). On `default` the render fails, because every pod in the namespace that runs as `default` could get the same identity. See the [3.14.0 upgrade note](#3140-claude-workload-identity-federation) for the permission the `helm upgrade` user needs.
-
 ## Claude Workload Identity Federation
 
 A Claude target that uses Gateway Cloud Identity presents a Kubernetes service account token to Anthropic. The default token at `/var/run/secrets/kubernetes.io/serviceaccount/token` cannot be sent: its audience is the Kubernetes API server. Pick one of two Token Sources on the target, then set up the Claude Console.
@@ -141,9 +120,19 @@ In the Claude Console (Settings → Workload identity), for both sources:
 
 ### Token Source = Kubernetes (no volume)
 
-With Token Source **Kubernetes** (`wif_identity_token_source: kubernetes`), the Gateway requests a 10-minute token for its own service account, with audience `https://api.anthropic.com`, from the Kubernetes API before every exchange. No volume is mounted. Enable the Role that allows it: see [Service Account Token Request](#service-account-token-request).
+With Token Source **Kubernetes** (`wif_identity_token_source: kubernetes`), the Gateway requests a 10-minute token for its own service account, with audience `https://api.anthropic.com`, from the Kubernetes API before every exchange. No volume is mounted. Enable the Role that allows it:
 
-Requires the first Gateway release after 5.7.1 that lists the Kubernetes token source for the Claude target in its release notes. Without the Role, saving the target fails with "may not request tokens".
+```yaml
+globalConfig:
+  serviceAccount:
+    create: true   # service account <release>-akeyless-gateway
+gateway:
+  anthropicWorkloadIdentity:
+    tokenRequest:
+      enabled: true
+```
+
+See the [3.14.0 upgrade note](#3140-claude-workload-identity-federation) for the permission the `helm upgrade` user needs. Requires the first Gateway release after 5.7.1 that lists the Kubernetes token source for the Claude target in its release notes. Without the Role, saving the target fails with "may not request tokens".
 
 ### Token Source = File (mounted token)
 
@@ -162,6 +151,29 @@ Requires Gateway 5.7.0 or later (Claude target with Gateway Cloud Identity). Sca
 If you already mount a token at `/var/run/secrets/anthropic.com` through `gateway.deployment.extraVolumes` and `extraVolumeMounts`, remove that volume and mount before you enable the value. The chart fails the render otherwise, because the API server rejects two mounts at one path.
 
 Keep `expirationSeconds` at 600. Anthropic accepts each token (`jti`) once, and Kubernetes rotates the token after 80% of its lifetime, so a longer lifetime makes refreshes fail until the token rotates. One Gateway token serves one set of Claude federation IDs. After the Gateway process restarts inside the same pod (for example an auto-update), the token in the file was already exchanged, so Anthropic refuses it (`jti_reused`) until the kubelet rotates the file, about 8 minutes with 600 s. A new pod gets a new token and is not affected.
+
+## HashiCorp Vault JWT Login
+
+A HashiCorp Vault target with JWT login stores no Vault token. The Gateway reads a JWT from `/var/run/secrets/vault/token` and logs in to Vault with it. Enable the value to mount this file:
+
+```yaml
+globalConfig:
+  serviceAccount:
+    create: true   # service account <release>-akeyless-gateway
+gateway:
+  hashiVaultJWT:
+    enabled: true
+```
+
+The file holds a token of the Gateway's service account, with the audience `vault`, valid for 10 minutes. Kubernetes replaces it before it expires.
+
+Run the Gateway as a dedicated service account (`globalConfig.serviceAccount.create: true` or `globalConfig.serviceAccount.serviceAccountName`). On `default`, every pod in the namespace that runs as `default` can get the same token and log in to Vault with the same role.
+
+In Vault, set up a JWT auth method that trusts the cluster's service account issuer (`kubectl get --raw /.well-known/openid-configuration` prints it), and a role with `role_type="jwt"`, `user_claim="sub"`, `bound_audiences="vault"` and `bound_subject="system:serviceaccount:<namespace>:<service account>"`.
+
+Requires a Gateway release that lists the JWT login of HashiCorp Vault targets in its release notes. On an older Gateway the value only adds an unused file.
+
+If you already mount a volume at `/var/run/secrets/vault` through `gateway.deployment.extraVolumes` and `extraVolumeMounts`, remove it before you enable the value. The chart fails the render otherwise.
 
 ## Custom CA
 

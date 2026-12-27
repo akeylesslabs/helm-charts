@@ -78,7 +78,7 @@ spec:
         {{- toYaml .Values.gateway.deployment.tolerations | nindent 8 }}
       {{- end }}
       {{- include "akeyless-gateway.imagePullSecrets" . | indent 2 }}
-      {{- if or (.Values.globalConfig.customerFragmentsExistingSecret) (.Values.globalConfig.TLSConf.tlsExistingSecret) (.Values.globalConfig.metrics.enabled) (include "akeyless-gateway.clusterCache.enableTls" .) (eq .Values.gateway.persistence.enabled true) (.Values.gateway.secretsStore.enabled) (.Values.gateway.akeylessConfigVol) (.Values.gateway.deployment.extraVolumes) (.Values.gateway.deployment.readOnlyRootFilesystem) (.Values.gateway.customCA.enabled) (.Values.gateway.anthropicWorkloadIdentity.enabled) }}
+      {{- if or (.Values.globalConfig.customerFragmentsExistingSecret) (.Values.globalConfig.TLSConf.tlsExistingSecret) (.Values.globalConfig.metrics.enabled) (include "akeyless-gateway.clusterCache.enableTls" .) (eq .Values.gateway.persistence.enabled true) (.Values.gateway.secretsStore.enabled) (.Values.gateway.akeylessConfigVol) (.Values.gateway.deployment.extraVolumes) (.Values.gateway.deployment.readOnlyRootFilesystem) (.Values.gateway.customCA.enabled) (.Values.gateway.anthropicWorkloadIdentity.enabled) ((.Values.gateway.hashiVaultJWT).enabled) }}
       volumes:
         - name: akeyless-config
           {{- if .Values.gateway.akeylessConfigVol }}
@@ -133,6 +133,20 @@ spec:
               - serviceAccountToken:
                   audience: {{ .Values.gateway.anthropicWorkloadIdentity.audience | default "https://api.anthropic.com" | trim | quote }}
                   expirationSeconds: {{ .Values.gateway.anthropicWorkloadIdentity.expirationSeconds | default 600 | int }}
+                  path: token
+      {{- end }}
+      {{- if (.Values.gateway.hashiVaultJWT).enabled }}
+      {{- range .Values.gateway.deployment.extraVolumeMounts }}
+      {{- if eq (trimSuffix "/" (toString .mountPath)) "/var/run/secrets/vault" }}
+      {{- fail "gateway.hashiVaultJWT.enabled mounts /var/run/secrets/vault; remove that path from gateway.deployment.extraVolumeMounts (and its volume from extraVolumes)" }}
+      {{- end }}
+      {{- end }}
+        - name: hashi-vault-jwt
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: vault
+                  expirationSeconds: 600
                   path: token
       {{- end }}
       {{- with .Values.gateway.deployment.extraVolumes }}
@@ -199,7 +213,7 @@ spec:
               path: /health
               port: 8080
           {{- toYaml .Values.gateway.deployment.readinessProbe | trim | nindent 12 }}
-          {{- if or (.Values.globalConfig.customerFragmentsExistingSecret) (.Values.globalConfig.TLSConf.tlsExistingSecret) (.Values.globalConfig.metrics.enabled) (include "akeyless-gateway.clusterCache.enableTls" .) (eq .Values.gateway.persistence.enabled true) (.Values.gateway.secretsStore.enabled) (.Values.gateway.akeylessConfigVol) (.Values.gateway.deployment.extraVolumeMounts) (.Values.gateway.deployment.readOnlyRootFilesystem) (.Values.gateway.customCA.enabled) (.Values.gateway.anthropicWorkloadIdentity.enabled) }}
+          {{- if or (.Values.globalConfig.customerFragmentsExistingSecret) (.Values.globalConfig.TLSConf.tlsExistingSecret) (.Values.globalConfig.metrics.enabled) (include "akeyless-gateway.clusterCache.enableTls" .) (eq .Values.gateway.persistence.enabled true) (.Values.gateway.secretsStore.enabled) (.Values.gateway.akeylessConfigVol) (.Values.gateway.deployment.extraVolumeMounts) (.Values.gateway.deployment.readOnlyRootFilesystem) (.Values.gateway.customCA.enabled) (.Values.gateway.anthropicWorkloadIdentity.enabled) ((.Values.gateway.hashiVaultJWT).enabled) }}
           volumeMounts:
             - name: akeyless-config
               mountPath: {{include "akeyless-gateway.root.config.path" $}}/.akeyless
@@ -239,6 +253,11 @@ spec:
           {{- if .Values.gateway.anthropicWorkloadIdentity.enabled }}
             - name: anthropic-wif-token
               mountPath: /var/run/secrets/anthropic.com
+              readOnly: true
+          {{- end }}
+          {{- if (.Values.gateway.hashiVaultJWT).enabled }}
+            - name: hashi-vault-jwt
+              mountPath: /var/run/secrets/vault
               readOnly: true
           {{- end }}
           {{- with .Values.gateway.deployment.extraVolumeMounts }}

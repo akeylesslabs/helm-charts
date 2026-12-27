@@ -32,20 +32,6 @@
               },
               "required": ["name", "access_id"]
             }
-          },
-          "serviceAccount": {
-            "type": "object",
-            "properties": {
-              "tokenRequest": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean",
-                    "description": "Give the Gateway permission to request Kubernetes tokens for its own service account. Needs a dedicated service account."
-                  }
-                }
-              }
-            }
           }
         }
       },
@@ -72,9 +58,19 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean",
-                    "description": "Deprecated, still works: use globalConfig.serviceAccount.tokenRequest.enabled."
+                    "description": "Token Source = Kubernetes: give the Gateway permission to ask Kubernetes for Anthropic tokens. Needs a dedicated service account."
                   }
                 }
+              }
+            }
+          },
+          "hashiVaultJWT": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Mount a service account token for the JWT login of HashiCorp Vault targets."
               }
             }
           },

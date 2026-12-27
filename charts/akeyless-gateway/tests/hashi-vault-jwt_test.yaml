@@ -1,0 +1,85 @@
+suite: akeyless-gateway hashicorp vault jwt
+templates:
+  - templates/deployment.yaml
+set:
+  globalConfig.gatewayAuth.gatewayAccessId: p-xxxxxxxxxxxx
+  globalConfig.gatewayAuth.gatewayAccessType: azure_ad
+tests:
+  - it: disabled by default renders no vault jwt volume or mount
+    set:
+      gateway.anthropicWorkloadIdentity.enabled: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: hashi-vault-jwt
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: hashi-vault-jwt
+          any: true
+
+  - it: renders when the value is missing, as in an upgrade with --reuse-values
+    set:
+      gateway.hashiVaultJWT: null
+      gateway.anthropicWorkloadIdentity.enabled: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: hashi-vault-jwt
+          any: true
+
+  - it: enabled mounts a projected token for the vault audience
+    set:
+      gateway.hashiVaultJWT.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: hashi-vault-jwt
+            projected:
+              sources:
+                - serviceAccountToken:
+                    audience: vault
+                    expirationSeconds: 600
+                    path: token
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: hashi-vault-jwt
+            mountPath: /var/run/secrets/vault
+            readOnly: true
+
+  - it: works beside the anthropic token and a read-only root filesystem
+    set:
+      gateway.hashiVaultJWT.enabled: true
+      gateway.anthropicWorkloadIdentity.enabled: true
+      gateway.deployment.readOnlyRootFilesystem: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: hashi-vault-jwt
+            mountPath: /var/run/secrets/vault
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: anthropic-wif-token
+            mountPath: /var/run/secrets/anthropic.com
+            readOnly: true
+
+  - it: fails when extraVolumeMounts already uses the vault path
+    set:
+      gateway.hashiVaultJWT.enabled: true
+      gateway.deployment.extraVolumes:
+        - name: manual
+          emptyDir: {}
+      gateway.deployment.extraVolumeMounts:
+        - name: manual
+          mountPath: /var/run/secrets/vault/
+    asserts:
+      - failedTemplate:
+          errorPattern: "gateway.hashiVaultJWT.enabled mounts /var/run/secrets/vault"
