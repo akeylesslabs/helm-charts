@@ -364,7 +364,7 @@ globalConfig:
     readOnlyRootFilesystem: true
 ```
 
-It is also **opt-in and default-off**. When true, the cache container gets `securityContext.readOnlyRootFilesystem: true`, with or without `strictSecurityPolicy.enabled`, and any other `containerSecurityContext` settings are kept. No extra volumes are needed: Redis writes only to `/data`, which is always a mounted volume (the PVC when `globalConfig.clusterCache.persistence.enabled` is true, otherwise an `emptyDir`).
+It is also **opt-in and default-off**. When true, the cache container gets `securityContext.readOnlyRootFilesystem: true`. Without `strictSecurityPolicy.enabled` it is added to the `containerSecurityContext` the cache uses; with it, the fixed strict settings stay and only this field changes. No extra volumes are needed: Redis writes only to `/data`, which is always a mounted volume (the PVC when `globalConfig.clusterCache.persistence.enabled` is true, otherwise an `emptyDir`).
 
 - `globalConfig.clusterCache.extraArgs` that make Redis write outside `/data` (`--dir`, `--logfile`, `--unixsocket`, `--pidfile`) are not supported in this mode.
 - `cacheHA` (Redis HA) does not use this value.
