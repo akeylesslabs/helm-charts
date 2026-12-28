@@ -60,6 +60,7 @@ strictSecurityPolicy:
 
 - Same hardening as Gateway
 - Image: `akeyless/zero-trust-bastion:latest` (supports UID 1001 when `REMOTE_ACCESS_TYPE=web`)
+- Root filesystem: writable by default. For a policy that requires a read-only root filesystem, also set `sra.webConfig.deployment.readOnlyRootFilesystem: true`
 
 ### SRA SSH Bastion (Phase A — Interim Hardening)
 
