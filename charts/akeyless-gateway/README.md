@@ -354,6 +354,21 @@ The feature is **opt-in and default-off**. When false, the deployment is unchang
 - **Splunk forwarder / file-based log forwarding:** not supported under a read-only rootfs.
 - **FIPS:** supported. Under a read-only rootfs the image activates FIPS via `OPENSSL_CONF` and selects the FIPS binary without mutating the rootfs.
 
+### Cluster cache
+
+`gateway.deployment.readOnlyRootFilesystem` covers the Gateway container only. The standalone cluster cache has its own value, available from chart version `3.18.0`:
+
+```yaml
+globalConfig:
+  clusterCache:
+    readOnlyRootFilesystem: true
+```
+
+It is also **opt-in and default-off**. When true, the cache container gets `securityContext.readOnlyRootFilesystem: true`, with or without `strictSecurityPolicy.enabled`, and any other `containerSecurityContext` settings are kept. No extra volumes are needed: Redis writes only to `/data`, which is always a mounted volume (the PVC when `globalConfig.clusterCache.persistence.enabled` is true, otherwise an `emptyDir`).
+
+- `globalConfig.clusterCache.extraArgs` that make Redis write outside `/data` (`--dir`, `--logfile`, `--unixsocket`, `--pidfile`) are not supported in this mode.
+- `cacheHA` (Redis HA) does not use this value.
+
 ## User Namespaces (`hostUsers`) - OpenShift
 
 For OpenShift, or any Kubernetes cluster with user namespaces enabled, you can run the pods in their own Linux user namespace. Container UIDs, including root, then map to an unprivileged range on the node.

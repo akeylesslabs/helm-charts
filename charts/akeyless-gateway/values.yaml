@@ -172,6 +172,12 @@ globalConfig:
     ##
     containerSecurityContext: {}
 
+    ## Run the standalone cache container with an immutable (read-only) root filesystem.
+    ## Opt-in and default-off. Also applies when strictSecurityPolicy.enabled is true.
+    ## Redis writes only to /data, which is always a mounted volume.
+    ## Not used by cacheHA (Redis HA).
+    readOnlyRootFilesystem: false
+
     pdb:
       enabled: false
       # minAvailable: ""
