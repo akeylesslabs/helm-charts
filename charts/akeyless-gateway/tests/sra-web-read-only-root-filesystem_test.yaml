@@ -1,0 +1,184 @@
+suite: akeyless-gateway SRA web read-only root filesystem
+tests:
+  - it: keeps a writable root filesystem by default
+    template: templates/akeyless-secure-remote-access/deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: false
+      - notExists:
+          path: spec.template.spec.initContainers
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value: null
+      - equal:
+          path: spec.template.spec.volumes
+          value: null
+
+  - it: renders false when the key is missing from the values
+    template: templates/akeyless-secure-remote-access/deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+      sra.webConfig.deployment.readOnlyRootFilesystem: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: false
+
+  - it: runs both containers read-only and keeps the rest of the hardening
+    template: templates/akeyless-secure-remote-access/deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+      sra.webConfig.deployment.readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+
+  - it: mounts one emptyDir over every path the container writes
+    template: templates/akeyless-secure-remote-access/deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+      sra.webConfig.deployment.readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: writable-paths
+              emptyDir: {}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: writable-paths
+              mountPath: /etc/guacamole
+              subPath: etc/guacamole
+            - name: writable-paths
+              mountPath: /home/akeyless
+              subPath: home/akeyless
+            - name: writable-paths
+              mountPath: /opt/tomcat/webapps
+              subPath: opt/tomcat/webapps
+            - name: writable-paths
+              mountPath: /portal/static
+              subPath: portal/static
+            - name: writable-paths
+              mountPath: /var/lib/postgresql/14/portal
+              subPath: var/lib/postgresql/14/portal
+            - name: writable-paths
+              mountPath: /opt/tomcat/logs
+              subPath: opt/tomcat/logs
+            - name: writable-paths
+              mountPath: /opt/tomcat/temp
+              subPath: opt/tomcat/temp
+            - name: writable-paths
+              mountPath: /opt/tomcat/work
+              subPath: opt/tomcat/work
+            - name: writable-paths
+              mountPath: /run/postgresql
+              subPath: run/postgresql
+            - name: writable-paths
+              mountPath: /shared-folder
+              subPath: shared-folder
+            - name: writable-paths
+              mountPath: /tmp
+              subPath: tmp
+            - name: writable-paths
+              mountPath: /var/lib/php/sessions
+              subPath: var/lib/php/sessions
+            - name: writable-paths
+              mountPath: /var/log/postgresql
+              subPath: var/log/postgresql
+
+  - it: fills the volume from the image the container runs
+    template: templates/akeyless-secure-remote-access/deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+      sra.webConfig.deployment.readOnlyRootFilesystem: true
+      sra.image.tag: 9.9.9
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: akeyless/zero-trust-bastion:9.9.9
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: akeyless/zero-trust-bastion:9.9.9
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 1
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          value:
+            - name: writable-paths
+              mountPath: /writable
+
+  - it: keeps the recordings volume and the custom CA next to the writable paths
+    template: templates/akeyless-secure-remote-access/deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+      sra.webConfig.deployment.readOnlyRootFilesystem: true
+      sra.customCA.enabled: true
+      sra.customCA.volumeSourceName: my-ca
+      sra.webConfig.persistence.volumes:
+        - name: akeyless-data
+          storageClassName: sc
+          size: 1Mi
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: writable-paths
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: custom-ca-trust
+      - equal:
+          path: spec.template.spec.initContainers[1].securityContext.readOnlyRootFilesystem
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: akeyless-data
+            mountPath: /home/akeyless/recordings
+            subPath: recordings
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: etc-ssl-certs
+            mountPath: /etc/ssl/certs
+
+  - it: does not reach the SSH container
+    template: templates/akeyless-secure-remote-access/ssh-deployment.yaml
+    set:
+      sra.enabled: true
+      sra.sshConfig.CAPublicKey: ssh-ed25519 AAAA test
+      sra.webConfig.deployment.readOnlyRootFilesystem: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+      - notExists:
+          path: spec.template.spec.initContainers

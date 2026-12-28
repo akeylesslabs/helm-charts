@@ -82,9 +82,18 @@ spec:
         {{- if include "akeyless-gateway.customCA.extend" .Values.sra.customCA }}
         {{- include "akeyless-gateway.customCA.trustVolumes" . | nindent 8 }}
         {{- end }}
+        {{- if .Values.sra.webConfig.deployment.readOnlyRootFilesystem }}
+        - name: writable-paths
+          emptyDir: {}
+        {{- end }}
       {{- include "akeyless-sra.imagePullSecrets" . | indent 2 }}
-      {{- if include "akeyless-gateway.customCA.extend" .Values.sra.customCA }}
+      {{- if or .Values.sra.webConfig.deployment.readOnlyRootFilesystem (include "akeyless-gateway.customCA.extend" .Values.sra.customCA) }}
       initContainers:
+      {{- end }}
+      {{- if .Values.sra.webConfig.deployment.readOnlyRootFilesystem }}
+        {{- include "akeyless-sra-web.writablePathsInitContainer" . | nindent 8 }}
+      {{- end }}
+      {{- if include "akeyless-gateway.customCA.extend" .Values.sra.customCA }}
         {{- include "akeyless-gateway.customCA.initContainer" (dict "ca" .Values.sra.customCA "resources" (include "akeyless-gateway.customCA.initResources" (dict "ca" .Values.sra.customCA "resources" .Values.sra.webConfig.resources "strict" .Values.strictSecurityPolicy) | fromYaml) "image" (include "akeyless-sra.image" .) "pullPolicy" .Values.sra.image.pullPolicy "securityContext" (include "akeyless-sra-web.containerSecurityContext" .)) | nindent 8 }}
       {{- end }}
       containers:
@@ -145,6 +154,9 @@ spec:
               port: 8888
             {{- toYaml .Values.sra.webConfig.readinessProbe | trim | nindent 12 }}
           volumeMounts:
+            {{- if .Values.sra.webConfig.deployment.readOnlyRootFilesystem }}
+            {{- include "akeyless-sra-web.writablePathsVolumeMounts" . | nindent 12 }}
+            {{- end }}
             {{- range .Values.sra.webConfig.persistence.volumes }}
             - name: {{ .name | title | lower }}
               mountPath: /home/akeyless/recordings
