@@ -54,6 +54,7 @@ strictSecurityPolicy:
 
 - Same hardening as Gateway
 - Image: `public.ecr.aws/docker/library/redis:8.2.5-alpine` (runs as UID 999 by default; we override to 1001)
+- Root filesystem: writable by default. For a policy that requires a read-only root filesystem, also set `globalConfig.clusterCache.readOnlyRootFilesystem: true`
 
 ### SRA Web Bastion
 

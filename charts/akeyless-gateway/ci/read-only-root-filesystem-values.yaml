@@ -5,6 +5,8 @@ globalConfig:
   gatewayAuth:
     gatewayAccessType: access_key
     gatewayCredentialsExistingSecret: akeyless-auth
+  clusterCache:
+    readOnlyRootFilesystem: true
 
 gateway:
   service:

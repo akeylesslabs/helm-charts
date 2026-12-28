@@ -78,6 +78,11 @@ spec:
       containers:
         - name: {{ $deploymentName }}
           {{- include "akeyless-gateway.clusterCacheImage" . | nindent 10 }}
+          {{- $readOnlyRootFilesystem := .Values.globalConfig.clusterCache.readOnlyRootFilesystem | default false }}
+          {{- $containerSecurityContext := .Values.globalConfig.clusterCache.containerSecurityContext | default .Values.gateway.deployment.containerSecurityContext | default dict }}
+          {{- if $readOnlyRootFilesystem }}
+          {{- $containerSecurityContext = merge (dict "readOnlyRootFilesystem" true) $containerSecurityContext }}
+          {{- end }}
           {{- if .Values.strictSecurityPolicy.enabled }}
           securityContext:
             runAsNonRoot: true
@@ -87,13 +92,10 @@ spec:
             capabilities:
               drop:
                 - ALL
-            readOnlyRootFilesystem: false
-          {{- else if .Values.globalConfig.clusterCache.containerSecurityContext }}
+            readOnlyRootFilesystem: {{ $readOnlyRootFilesystem }}
+          {{- else if $containerSecurityContext }}
           securityContext:
-            {{- toYaml .Values.globalConfig.clusterCache.containerSecurityContext | nindent 12 }}
-          {{- else if .Values.gateway.deployment.containerSecurityContext }}
-          securityContext:
-            {{- toYaml .Values.gateway.deployment.containerSecurityContext | nindent 12 }}
+            {{- toYaml $containerSecurityContext | nindent 12 }}
           {{- end }}
           args:
           - redis-server
