@@ -48,6 +48,9 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if and .Values.logFormat (not (has .Values.logFormat (list "text" "json"))) }}
+{{- fail "logFormat must be text or json" }}
+{{- end }}
 apiVersion: apps/v1
 kind: {{ include "deployment.type" $ }}
 metadata:
@@ -118,6 +121,10 @@ spec:
             value: "{{ printf "%s.%s.svc" (include "vault-secrets-webhook.fullname" .) .Release.Namespace }}"
           - name: DEBUG
             value: {{ .Values.debug | quote }}
+          {{- if .Values.logFormat }}
+          - name: LOG_FORMAT
+            value: {{ .Values.logFormat | quote }}
+          {{- end }}
           {{- if .Values.metrics.enabled }}
           - name: METRICS_PORT
             value: {{ .Values.metrics.port | quote }}

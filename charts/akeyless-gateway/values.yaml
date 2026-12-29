@@ -172,6 +172,12 @@ globalConfig:
     ##
     containerSecurityContext: {}
 
+    ## Run the standalone cache container with an immutable (read-only) root filesystem.
+    ## Opt-in and default-off. Also applies when strictSecurityPolicy.enabled is true.
+    ## Redis writes only to /data, which is always a mounted volume.
+    ## Not used by cacheHA (Redis HA).
+    readOnlyRootFilesystem: false
+
     pdb:
       enabled: false
       # minAvailable: ""
@@ -674,6 +680,11 @@ sra:
       ## Unset (default) = the field is not rendered and the manifest is unchanged.
       ## Cannot be combined with hostNetwork, hostPID or hostIPC. Requires cluster support for user namespaces.
       # hostUsers: false
+
+      ## Run the SRA Web container with an immutable (read-only) root filesystem.
+      ## Opt-in and default-off. An init container copies the paths the container writes
+      ## at runtime from the image to an emptyDir volume. SRA SSH is not covered.
+      readOnlyRootFilesystem: false
     replicaCount: 1
 
     ## Persistence Volume is used to store RDP recordings when it is configured to save recordings locally
