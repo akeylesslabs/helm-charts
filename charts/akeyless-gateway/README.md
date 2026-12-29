@@ -37,6 +37,14 @@ helm install gateway akeyless/akeyless-gateway
 
 ## Upgrade Notes
 
+### 3.20.0: Modern PAM behind `modernPam.enabled`
+
+Nothing changes unless you set `modernPam.enabled: true`, which defaults to `false`. See [Modern PAM](#modern-pam).
+
+The bundled Modern PAM chart is the released Modern PAM 0.12.0 chart, unpacked unchanged from
+`ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pam:0.12.0` (manifest `sha256:37937677d8aa6433aa7f5755e2099b0bddbf4acb162b0a3e5205b9af7b9cedef`).
+It installs the Modern PAM 0.12.0 image.
+
 ### 3.14.0: Claude Workload Identity Federation
 
 Two new values, both off by default, so the upgrade changes nothing unless you enable one. See [Claude Workload Identity Federation](#claude-workload-identity-federation).
@@ -75,6 +83,93 @@ With the SSH HPA on, run the first upgrade to 3.12.1 or later in a maintenance w
 3. Confirm the HPA restored the count and the SSH pods are ready: `kubectl get hpa,deployment -n <namespace>`.
 
 Later upgrades do not change `spec.replicas`, and the HPA stays in control.
+
+## Modern PAM
+
+Modern PAM is the next generation of the Akeyless remote access bastion, in an internal release for testers. It installs beside this
+gateway, from the Modern PAM chart bundled here under the alias `modernPam`. It is off by default.
+
+Install it into a namespace of its own, so you can see exactly what it created and remove it cleanly. The bastion
+needs a Secret that holds its own access key, created first in that namespace:
+
+```bash
+kubectl create namespace akeyless
+kubectl -n akeyless create secret generic akeyless-modern-pam-broker --from-literal=accessKey=<the access key>
+helm install gateway akeyless/akeyless-gateway --namespace akeyless -f values.yaml
+```
+
+```yaml
+modernPam:
+  enabled: true
+  broker:
+    accessId: p-xxxxxxxxxxxx          # an API key identity of its own, not the gateway's
+    existingSecret: akeyless-modern-pam-broker # a Secret holding that identity's key under the key accessKey
+    allowInProcessNonProduction: true # required to run it, and NON-PRODUCTION ONLY: the broker shares the bastion's process, so use it for evaluation
+  ssh:
+    enabled: true
+    caPublicKey: ssh-rsa AAAA...      # the gateway's SSH certificate issuer public key
+    knownHosts:
+      entries: ["[10.0.0.5]:22 ssh-ed25519 AAAA..."]   # one per target. Browser and SSH sessions to a target that is not listed are refused
+```
+
+### The `modernPam` keys
+
+This chart adds the switch `modernPam.enabled`. Every other key belongs to the bundled chart and is written there without the
+`modernPam.` prefix, see its [README](charts/akeyless-modern-pam/README.md). The ones a first install needs are `broker.accessId`,
+`broker.existingSecret` and `broker.allowInProcessNonProduction`, shown above.
+
+- **Modern PAM finds this gateway by itself.** The chart writes the gateway Service's address to the ConfigMap
+  `<release>-pam-gateway`, as `http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway.service.port>`
+  with `/api/v2` for the API, and `https` when `globalConfig.TLSConf.enabled` is true. `<gateway-service>` is the
+  gateway's own name, so `fullnameOverride` and `nameOverride` apply, and `<cluster-domain>` is `clusterDomain`,
+  `cluster.local` by default. Modern PAM reads it when its pod starts, so after you change any of those, restart it
+  with `kubectl -n <namespace> rollout restart deployment -l app.kubernetes.io/instance=<release>,app.kubernetes.io/name=akeyless-modern-pam`,
+  which finds it under any `modernPam.fullnameOverride`. Set `modernPam.gateway.url`
+  or `modernPam.gateway.configUrl` only to reach the gateway another way, and each one you set wins over its derived
+  address. With the gateway's TLS on, Modern PAM checks the gateway certificate against that Service name, so the
+  certificate must cover it and its CA goes in `modernPam.gateway.caBundle.existingSecret`, or set both URLs to an
+  address the certificate does cover.
+- **Three values decide whether anything works.** `modernPam.broker.allowInProcessNonProduction: true` accepts that
+  this build is for evaluation, and without it the pod refuses to start. `modernPam.ssh.knownHosts.entries` lists the
+  host key of every target (`ssh-keyscan -p <port> <target>`), and a target that is not listed is refused, unless
+  `modernPam.ssh.knownHosts.allowUnverifiedNonProduction` turns checking off. `modernPam.ssh.caPublicKey` is the
+  gateway's SSH certificate issuer key when SSH is on.
+- **If you restrict what the bastion's identity may do on the gateway,** list its access id under
+  `globalConfig.allowedAccessPermissions` with `sra_config` (it registers and reports through that route) and, when
+  it serves dynamic secrets (databases, Kubernetes, remote desktop producers), `dynamic_secret` too. With `sra_config`
+  alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
+  list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
+- **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
+  from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
+  on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
+  Turn it on with `--reset-then-reuse-values`.
+- **One of `sra.enabled` or `modernPam.enabled`.** A release with both on is refused when it renders. To move a
+  release from the current bastion to Modern PAM set `sra.enabled: false` and `modernPam.enabled: true` in the same
+  `helm upgrade`, and `helm rollback` returns it to the current bastion. To run both in one estate, use two releases on
+  two clusters, each with its own gateway. Upgrade with `--reset-then-reuse-values`: a plain `--reuse-values` from a
+  release made with an older chart fails on keys this chart added since. Copy the current bastion's
+  `sra.sshConfig.CAPublicKey` to `modernPam.ssh.caPublicKey`, which Modern PAM requires, and set the broker's
+  `accessId` and `existingSecret`. After a rollback the release's manifest is identical to the revision it returned to.
+- **Moving from the current bastion changes what users connect to.**
+  - The SSH Service changes from `ssh-<release>-akeyless-gateway`, a LoadBalancer on port 22 by default, to
+    `<release>-akeyless-modern-pam-ssh`, a ClusterIP on port 2222. Nothing outside the cluster can connect until you set
+    `modernPam.ssh.service.type` (and `loadBalancerSourceRanges`), and a new load balancer has a new address.
+  - Clients dial the Service port, 2222 by default. To keep port 22 for your users, set `modernPam.ssh.service.port: 22`,
+    and the Service forwards it to the bastion, which always listens on 2222. A load balancer or proxy of your own in
+    front that answers on 22 is the other way.
+  - The current bastion's web volumes carry no keep policy by default, so turning `sra.enabled` off deletes them, and a
+    rollback recreates them empty. Back up what you need from them first, or keep a volume by setting
+    `helm.sh/resource-policy: keep` under its `annotations` in `sra.webConfig.persistence.volumes` before you move.
+    A kept claim stays after the move and after an uninstall, so delete it by hand when you no longer need it.
+  - Clients see a changed SSH host key once.
+  - Rolling back recreates the current bastion's SSH Service, again with a new load balancer address.
+- **One web path.** By default the gateway proxies the Modern PAM web console. Turning on `modernPam.ingress.enabled`
+  makes the ingress the path and the gateway stops proxying to it, so the two never serve the same console.
+- **A gateway release with bastion registration** (5.8.0 and later) lists the Modern PAM bastion for the CLI. Before it,
+  name it with `akeyless connect --via-sra <host>:<port>`.
+
+Everything else about Modern PAM itself, such as replicas, host keys, recording and the full list of keys, is in the
+bundled chart's [README](charts/akeyless-modern-pam/README.md). Its keys are written there without the `modernPam.` prefix.
 
 ## Cluster DNS Domain
 

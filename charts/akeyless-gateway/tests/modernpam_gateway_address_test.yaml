@@ -1,0 +1,176 @@
+suite: akeyless-gateway Modern PAM finds the gateway by itself
+templates:
+  - templates/modern-pam-gateway-address.yaml
+  - charts/modernPam/templates/deployment.yaml
+  - charts/modernPam/templates/known-hosts-configmap.yaml
+release:
+  name: gw
+  namespace: ns
+set:
+  globalConfig.gatewayAuth.gatewayAccessId: p-xxxxxxxxxxxx
+  globalConfig.gatewayAuth.gatewayAccessType: azure_ad
+  modernPam.enabled: true
+  modernPam.broker.accessId: p-yyyyyyyyyyyy
+  modernPam.broker.existingSecret: broker
+tests:
+  - it: publishes the gateway Service's address under the release's ConfigMap name
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/modern-pam-gateway-address.yaml
+      - equal:
+          path: metadata.name
+          value: gw-pam-gateway
+        template: templates/modern-pam-gateway-address.yaml
+      - equal:
+          path: data.url
+          value: http://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+      - equal:
+          path: data.configUrl
+          value: http://gw-akeyless-gateway.ns.svc.cluster.local:8000
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: points both Modern PAM containers at that ConfigMap when no url is set
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MODERN_PAM_GATEWAY_URL
+            valueFrom:
+              configMapKeyRef:
+                name: gw-pam-gateway
+                key: url
+        template: charts/modernPam/templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MODERN_PAM_GATEWAY_CONFIG_URL
+            valueFrom:
+              configMapKeyRef:
+                name: gw-pam-gateway
+                key: configUrl
+        template: charts/modernPam/templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: MODERN_PAM_GATEWAY_URL
+            valueFrom:
+              configMapKeyRef:
+                name: gw-pam-gateway
+                key: url
+        template: charts/modernPam/templates/deployment.yaml
+
+  - it: keeps the release name alone when it already holds the chart name
+    release:
+      name: akeyless-gateway-prod
+    asserts:
+      - equal:
+          path: data.url
+          value: http://akeyless-gateway-prod.ns.svc.cluster.local:8000/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+      - equal:
+          path: metadata.name
+          value: akeyless-gateway-prod-pam-gateway
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: follows the gateway's fullnameOverride, which the bundled chart cannot see
+    set:
+      fullnameOverride: edge-gateway
+    asserts:
+      - equal:
+          path: data.url
+          value: http://edge-gateway.ns.svc.cluster.local:8000/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+      - equal:
+          path: data.configUrl
+          value: http://edge-gateway.ns.svc.cluster.local:8000
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: follows the gateway's nameOverride
+    set:
+      nameOverride: edge
+    asserts:
+      - equal:
+          path: data.url
+          value: http://gw-edge.ns.svc.cluster.local:8000/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: follows a custom cluster domain
+    set:
+      clusterDomain: corp.internal
+    asserts:
+      - equal:
+          path: data.url
+          value: http://gw-akeyless-gateway.ns.svc.corp.internal:8000/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: follows the gateway Service port
+    set:
+      gateway.service.port: 8443
+    asserts:
+      - equal:
+          path: data.url
+          value: http://gw-akeyless-gateway.ns.svc.cluster.local:8443/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: uses https when the gateway serves TLS
+    set:
+      globalConfig.TLSConf.enabled: true
+    asserts:
+      - equal:
+          path: data.url
+          value: https://gw-akeyless-gateway.ns.svc.cluster.local:8000/api/v2
+        template: templates/modern-pam-gateway-address.yaml
+      - equal:
+          path: data.configUrl
+          value: https://gw-akeyless-gateway.ns.svc.cluster.local:8000
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: lets a set url and configUrl win over the derived addresses
+    set:
+      modernPam.gateway.url: https://gw.example.com:8000/api/v2
+      modernPam.gateway.configUrl: https://gw.example.com:8000
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MODERN_PAM_GATEWAY_URL
+            value: https://gw.example.com:8000/api/v2
+        template: charts/modernPam/templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MODERN_PAM_GATEWAY_CONFIG_URL
+            value: https://gw.example.com:8000
+        template: charts/modernPam/templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: MODERN_PAM_GATEWAY_URL
+            value: https://gw.example.com:8000/api/v2
+        template: charts/modernPam/templates/deployment.yaml
+
+  - it: still refuses a set url without the api path
+    set:
+      modernPam.gateway.url: https://gw.example.com:8000
+    asserts:
+      - failedTemplate:
+          errorPattern: /gateway/url
+        template: charts/modernPam/templates/deployment.yaml
+
+  - it: renders no ConfigMap when Modern PAM is off
+    set:
+      modernPam.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/modern-pam-gateway-address.yaml
+
+  - it: renders no ConfigMap with no modernPam key at all, as after an upgrade with reuse-values from an earlier chart
+    set:
+      modernPam: null
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/modern-pam-gateway-address.yaml
