@@ -114,30 +114,9 @@ modernPam:
 
 ### The `modernPam` keys
 
-| Key | What it does | Default |
-|---|---|---|
-| `enabled` | Installs Modern PAM beside the gateway | `false` |
-| `gateway.url` | Overrides the gateway API address Modern PAM finds by itself. Ends in `/v2` | derived |
-| `gateway.configUrl` | Overrides the gateway configuration address, where Modern PAM registers and reports sessions | derived |
-| `gateway.wait.timeout` | How long the pod waits for the gateway before it starts | `5m` |
-| `broker.accessId` | The access id of the identity Modern PAM signs in with. Required | none |
-| `broker.existingSecret` | The Secret that holds that identity's access key. Required | none |
-| `broker.accessKeyKey` | The key inside that Secret | `accessKey` |
-| `broker.allowInProcessNonProduction` | Accepts that this build is for evaluation, not production. Required to start | `false` |
-| `ssh.enabled` | Turns the SSH gate on. Needs `ssh.caPublicKey` | `false` |
-| `ssh.caPublicKey` | The gateway's SSH certificate issuer public key, one line | none |
-| `ssh.knownHosts.entries` | The host key of every target, in `known_hosts` format. A target that is not listed is refused | none |
-| `ssh.knownHosts.existingSecret` | A Secret you manage that holds the same file | none |
-| `ssh.service.port` | The port clients dial on the SSH Service. The container always listens on 2222, and `22` is allowed here | `2222` |
-| `ssh.service.type` | How the SSH Service is published. `ClusterIP` is reachable only inside the cluster | `ClusterIP` |
-| `ssh.service.loadBalancerSourceRanges` | The client addresses a load balancer admits. Empty admits every address | none |
-| `web.enabled`, `web.port` | The browser session gate and its port | `true`, `8888` |
-| `control.port` | The port of the API the gateway uses to start sessions. It never leaves the cluster | `9900` |
-| `ingress.enabled`, `ingress.rules` | Publishes the web gate through your ingress controller, one host name per rule | `false` |
-| `replicaCount` | Modern PAM runs one replica, and a larger number is refused with the reason | `1` |
-| `podDisruptionBudget.enabled` | A budget that allows one disruption | `false` |
-| `extraEnv` | Extra environment variables. Settings Modern PAM manages itself are refused here | none |
-| `image.digest` | The bastion image, pinned by digest. A released chart carries the digest its release signed | empty in this snapshot |
+This chart adds the switch `modernPam.enabled`. Every other key belongs to the bundled chart and is written there without the
+`modernPam.` prefix, see its [README](charts/akeyless-modern-pam/README.md). The ones a first install needs are `broker.accessId`,
+`broker.existingSecret` and `broker.allowInProcessNonProduction`, shown above.
 
 - **Modern PAM finds this gateway by itself.** The chart writes the gateway Service's address to the ConfigMap
   `<release>-pam-gateway`, as `http://<gateway-service>.<namespace>.svc.<cluster-domain>:<gateway.service.port>`
@@ -160,14 +139,10 @@ modernPam:
   it serves dynamic secrets (databases, Kubernetes, remote desktop producers), `dynamic_secret` too. With `sra_config`
   alone every dynamic secret session fails with "NotAllowedForThisGateway". Restart the gateway after you change the
   list, it reads it at start. An empty list gives every authorized identity the admin permission, which covers both.
-- **Remote desktop certificates** are checked against the gateway's certificate store, which you fill with
-  `akeyless gateway update certificate-store`. Modern PAM reads it from the derived configuration address, or from
-  `modernPam.gateway.configUrl` when set.
 - **Upgrading from an earlier chart changes nothing until you turn Modern PAM on.** `helm upgrade --reuse-values`
   from a release without a `modernPam` key renders no Modern PAM object and does not touch the gateway. Turning it
   on adds two environment variables to the gateway, so its pods restart once, and turning it off restarts them again.
-  Turn it on with `--reset-then-reuse-values`. A plain `--reuse-values` from an earlier chart lacks this chart's
-  `modernPam.nameOverride`, so the render is refused with a message saying how to proceed.
+  Turn it on with `--reset-then-reuse-values`.
 - **One of `sra.enabled` or `modernPam.enabled`.** A release with both on is refused when it renders. To move a
   release from the current bastion to Modern PAM set `sra.enabled: false` and `modernPam.enabled: true` in the same
   `helm upgrade`, and `helm rollback` returns it to the current bastion. To run both in one estate, use two releases on

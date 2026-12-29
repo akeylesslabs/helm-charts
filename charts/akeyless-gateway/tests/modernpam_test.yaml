@@ -65,15 +65,6 @@ tests:
           errorPattern: sra.enabled and modernPam.enabled are both true
         template: templates/deployment.yaml
 
-  - it: refuses, with a clear message, the unnamed state a plain reuse-values upgrade leaves
-    set:
-      modernPam.enabled: true
-      modernPam.nameOverride: ""
-    asserts:
-      - failedTemplate:
-          errorPattern: Upgrade with --reset-then-reuse-values, or set modernPam.nameOverride=akeyless-modern-pam
-        template: templates/deployment.yaml
-
   - it: gives every bundled object a valid DNS-1123 name when Modern PAM is on
     set:
       modernPam.enabled: true

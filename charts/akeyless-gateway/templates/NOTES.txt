@@ -17,7 +17,7 @@ NOT FOR PRODUCTION. Use it for evaluation only.
   modernPam.ssh.knownHosts.existingSecret.
 {{- end }}
 {{- if and (include "sra.sshServed" .Subcharts.modernPam) (not $mp.ssh.hostKey.existingSecret) }}
-  Back up secret {{ include "akeyless-gateway.modernPamFullname" . }}-hostkey, this server's SSH identity. Without it, clients refuse to reconnect.
+  Back up secret {{ include "sra.fullname" .Subcharts.modernPam }}-hostkey, this server's SSH identity. Without it, clients refuse to reconnect.
 {{- end }}
 {{- else if eq .Values.sra.enabled true }}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
