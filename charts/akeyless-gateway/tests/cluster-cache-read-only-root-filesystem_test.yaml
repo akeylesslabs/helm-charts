@@ -1,0 +1,169 @@
+suite: akeyless-gateway cluster cache read-only root filesystem
+tests:
+  - it: renders no container securityContext by default
+    template: templates/akeyless-cache/cache.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+
+  - it: sets only readOnlyRootFilesystem when no container securityContext is configured
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            readOnlyRootFilesystem: true
+
+  - it: strictSecurityPolicy keeps a writable root filesystem by default
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      strictSecurityPolicy.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: false
+
+  - it: strictSecurityPolicy renders false when the key is missing from the values
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      strictSecurityPolicy.enabled: true
+      globalConfig.clusterCache.readOnlyRootFilesystem: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: false
+
+  - it: strictSecurityPolicy with a read-only root filesystem keeps the rest of the hardening
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      strictSecurityPolicy.enabled: true
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+
+  - it: adds to the cache containerSecurityContext
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+      globalConfig.clusterCache.containerSecurityContext:
+        allowPrivilegeEscalation: false
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+
+  - it: wins over readOnlyRootFilesystem false in the cache containerSecurityContext
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+      globalConfig.clusterCache.containerSecurityContext:
+        readOnlyRootFilesystem: false
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            readOnlyRootFilesystem: true
+
+  - it: leaves readOnlyRootFilesystem set through the cache containerSecurityContext as is
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.containerSecurityContext:
+        readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            readOnlyRootFilesystem: true
+
+  - it: adds to the Gateway containerSecurityContext the cache falls back to
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+      gateway.deployment.containerSecurityContext:
+        runAsUser: 1001
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+
+  - it: falls back to the Gateway containerSecurityContext unchanged when unset
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      gateway.deployment.containerSecurityContext:
+        runAsUser: 1001
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsUser: 1001
+
+  - it: the Gateway value does not reach the cache
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      gateway.deployment.readOnlyRootFilesystem: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+
+  - it: the cache value does not reach the Gateway
+    template: templates/deployment.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+
+  - it: mounts /data from an emptyDir without persistence
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: cache-data
+              mountPath: /data
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: cache-data
+              emptyDir: {}
+
+  - it: mounts /data from the PVC with persistence
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+      globalConfig.clusterCache.persistence.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: cache-data
+            mountPath: /data
+      - isNotEmpty:
+          path: spec.template.spec.volumes[0].persistentVolumeClaim.claimName
+
+  - it: renders no standalone cache with cacheHA
+    template: templates/akeyless-cache/cache.yaml
+    set:
+      cacheHA.enabled: true
+      globalConfig.clusterCache.readOnlyRootFilesystem: true
+    asserts:
+      - hasDocuments:
+          count: 0

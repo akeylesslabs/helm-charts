@@ -164,6 +164,12 @@ the control plane can reach the webhook Service.
 Copy the bullets for a chart version into the matching GitHub Release notes when
 publishing that chart.
 
+### Chart 2.10.0
+
+- New opt-in value `logFormat`. Set it to `json` to make the webhook write JSON log lines.
+  Unset keeps the text format. Requires injector image `0.43.0+`; older images ignore it.
+- Sets Chart.appVersion to injector `0.43.0`.
+
 ### Chart 2.9.0
 
 - The webhook's Secret access is limited to `watch` on its serving certificate Secret, in the
@@ -317,6 +323,7 @@ The following tables lists configurable parameters of the vault-secrets-webhook 
 | Parameter                         | Description | Default |
 | --------------------------------- | ----------- | ------- |
 | `debug`                           | Enable debug logs for the webhook | `false` |
+| `logFormat`                       | Webhook log format, `text` or `json`. Empty uses the webhook default, `text`. Requires injector image `0.43.0+` | `""` |
 | `image.pullPolicy`                | Webhook image pull policy | `IfNotPresent` |
 | `image.repository`                | Image repo that contains the admission server | `akeyless/k8s-webhook-server` |
 | `image.agentImage`                | Image repo for the injected secrets sidecar | `akeyless/k8s-secrets-sidecar` |

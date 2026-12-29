@@ -10,6 +10,8 @@ gateway:
 sra:
   enabled: true
   webConfig:
+    deployment:
+      readOnlyRootFilesystem: true
     resources:
       requests:
         cpu: 100m

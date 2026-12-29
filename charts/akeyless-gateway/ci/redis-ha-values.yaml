@@ -12,6 +12,8 @@ cacheHA:
   replicas: 3
   auth: true
   hardAntiAffinity: false
+  containerSecurityContext:
+    readOnlyRootFilesystem: true
   persistentVolume:
     enabled: false
   redis:

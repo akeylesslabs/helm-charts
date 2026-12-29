@@ -37,7 +37,7 @@ helm install gateway akeyless/akeyless-gateway
 
 ## Upgrade Notes
 
-### 3.18.0: Modern PAM behind `modernPam.enabled`
+### 3.20.0: Modern PAM behind `modernPam.enabled`
 
 Nothing changes unless you set `modernPam.enabled: true`, which defaults to `false`. See [Modern PAM](#modern-pam).
 
@@ -473,6 +473,50 @@ The feature is **opt-in and default-off**. When false, the deployment is unchang
 - **Logging:** logs go to stdout/stderr (collected by the container runtime). File-based logging to the rootfs is not supported in this mode — including the `LOG_FORWARDING` env that would write `~/.akeyless/logand.conf` (skipped when `READ_ONLY_ROOT_FS=true`).
 - **Splunk forwarder / file-based log forwarding:** not supported under a read-only rootfs.
 - **FIPS:** supported. Under a read-only rootfs the image activates FIPS via `OPENSSL_CONF` and selects the FIPS binary without mutating the rootfs.
+
+### Cluster cache
+
+`gateway.deployment.readOnlyRootFilesystem` covers the Gateway container only. The standalone cluster cache has its own value, available from chart version `3.18.0`:
+
+```yaml
+globalConfig:
+  clusterCache:
+    readOnlyRootFilesystem: true
+```
+
+It is also **opt-in and default-off**. When true, the cache container gets `securityContext.readOnlyRootFilesystem: true`. Without `strictSecurityPolicy.enabled` it is added to the `containerSecurityContext` the cache uses; with it, the fixed strict settings stay and only this field changes. No extra volumes are needed: Redis writes only to `/data`, which is always a mounted volume (the PVC when `globalConfig.clusterCache.persistence.enabled` is true, otherwise an `emptyDir`).
+
+- `globalConfig.clusterCache.extraArgs` that make Redis write outside `/data` (`--dir`, `--logfile`, `--unixsocket`, `--pidfile`) are not supported in this mode.
+- `cacheHA` (Redis HA) does not use this value. Set the `redis-ha` subchart value instead, which covers its init, Redis, Sentinel and split-brain containers:
+
+```yaml
+cacheHA:
+  enabled: true
+  containerSecurityContext:
+    readOnlyRootFilesystem: true
+```
+
+### SRA Web
+
+The SRA Web pod has its own value, available from chart version `3.19.0`:
+
+```yaml
+sra:
+  webConfig:
+    deployment:
+      readOnlyRootFilesystem: true
+```
+
+It is **opt-in and default-off**, with or without `strictSecurityPolicy.enabled`. When true:
+
+- The SRA Web container runs with `securityContext.readOnlyRootFilesystem: true`.
+- An init container, also read-only, runs the same image and copies `/etc/guacamole`, `/home/akeyless`, `/opt/tomcat/webapps`, `/portal/static` and `/var/lib/postgresql/14/portal` to an `emptyDir` volume.
+- That volume is mounted over those paths and over the empty paths the container writes: `/opt/tomcat/logs`, `/opt/tomcat/temp`, `/opt/tomcat/work`, `/run/postgresql`, `/shared-folder`, `/tmp`, `/var/lib/php/sessions` and `/var/log/postgresql`.
+- Recordings stay on the volume from `sra.webConfig.persistence.volumes`. Without it they are on the `emptyDir` and are lost with the pod, as before.
+
+### SRA SSH
+
+A read-only root filesystem is not supported. The SSH bastion runs as root with `SYS_ADMIN`, creates a system user per session and changes files in `/etc`. A policy that requires a read-only root filesystem needs an exception for the `ssh-*` pods, see [STRICT_SECURITY_POLICY.md](./STRICT_SECURITY_POLICY.md).
 
 ## User Namespaces (`hostUsers`) - OpenShift
 

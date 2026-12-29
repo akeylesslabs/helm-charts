@@ -867,7 +867,60 @@ securityContext:
   capabilities:
     drop:
       - ALL
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: {{ .Values.sra.webConfig.deployment.readOnlyRootFilesystem | default false }}
+{{- end -}}
+
+{{- define "akeyless-sra-web.writablePaths" -}}
+seeded:
+  - /etc/guacamole
+  - /home/akeyless
+  - /opt/tomcat/webapps
+  - /portal/static
+  - /var/lib/postgresql/14/portal
+empty:
+  - /opt/tomcat/logs
+  - /opt/tomcat/temp
+  - /opt/tomcat/work
+  - /run/postgresql
+  - /shared-folder
+  - /tmp
+  - /var/lib/php/sessions
+  - /var/log/postgresql
+{{- end -}}
+
+{{- define "akeyless-sra-web.writablePathsInitContainer" -}}
+{{- $paths := include "akeyless-sra-web.writablePaths" . | fromYaml -}}
+- name: writable-paths
+  image: "{{ include "akeyless-sra.image" . }}"
+  imagePullPolicy: {{ .Values.sra.image.pullPolicy }}
+  {{- include "akeyless-sra-web.containerSecurityContext" . | nindent 2 }}
+  resources:
+    {{- include "akeyless-gateway.containerResources" (dict "resources" .Values.sra.webConfig.resources "strict" .Values.strictSecurityPolicy) | nindent 4 }}
+  command:
+    - /bin/sh
+    - -ec
+    - |
+      for path in {{ join " " $paths.seeded }}; do
+        rm -rf "/writable$path"
+        mkdir -p "/writable$path"
+        cp -a "$path/." "/writable$path/"
+      done
+      for path in {{ join " " $paths.empty }}; do
+        mkdir -p "/writable$path"
+      done
+      chmod 0700 /writable/var/lib/postgresql/14/portal
+  volumeMounts:
+    - name: writable-paths
+      mountPath: /writable
+{{- end -}}
+
+{{- define "akeyless-sra-web.writablePathsVolumeMounts" -}}
+{{- $paths := include "akeyless-sra-web.writablePaths" . | fromYaml -}}
+{{- range concat $paths.seeded $paths.empty }}
+- name: writable-paths
+  mountPath: {{ . }}
+  subPath: {{ trimPrefix "/" . }}
+{{- end }}
 {{- end -}}
 
 {{/*
