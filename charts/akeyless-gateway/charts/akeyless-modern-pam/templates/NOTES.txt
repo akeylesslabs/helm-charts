@@ -38,14 +38,15 @@ SESSION BROKERING IS PUBLISHED
   gateway that needs it.
 {{ end }}
 {{- if not (include "sra.allowsInProcessBroker" .) }}
+{{- $prefix := ternary (printf "%s." .Chart.Name) "" .Values.gateway.fromGatewayChart }}
 ACTION REQUIRED - this release will not start.
-  Set broker.allowInProcessNonProduction=true to run outside production:
+  Set {{ $prefix }}broker.allowInProcessNonProduction=true to run outside production:
     helm upgrade {{ .Release.Name }} -n {{ .Release.Namespace }} <chart> --reset-then-reuse-values \
-      --set broker.allowInProcessNonProduction=true
+      --set {{ $prefix }}broker.allowInProcessNonProduction=true
   That needs Helm 3.14 or later. On an older Helm, export the release's values first:
     helm get values {{ .Release.Name }} -n {{ .Release.Namespace }} -o yaml > values.yaml
     helm upgrade {{ .Release.Name }} -n {{ .Release.Namespace }} <chart> -f values.yaml \
-      --set broker.allowInProcessNonProduction=true
+      --set {{ $prefix }}broker.allowInProcessNonProduction=true
 {{ end }}
 {{- if .Values.image.digest }}
 The image is pinned to {{ .Values.image.repository }}@{{ .Values.image.digest }}.

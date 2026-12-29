@@ -15,8 +15,9 @@ for example `0.10.0`:
 ```bash
 printf '%s' "$GITHUB_TOKEN" | helm registry login ghcr.io --username <github user> --password-stdin
 
-kubectl create secret generic pam-broker --namespace <namespace> \
-  --from-literal=accessKey=<broker access key>
+read -rs KEY
+printf '%s' "$KEY" | kubectl create secret generic pam-broker --namespace <namespace> --from-file=accessKey=/dev/stdin
+unset KEY
 
 helm install pam oci://ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pam \
   --version <version> --namespace <namespace> \
@@ -64,7 +65,7 @@ was created with in `--signer-key-name`:
 ```bash
 CA_PUB="$(akeyless get-rsa-public --name <signer key item> | awk -F'- SSH: ' '/- SSH:/{print $2}')"
 
-helm install pam oci://ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pam \
+helm upgrade --install pam oci://ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pam \
   --version <version> --namespace <namespace> \
   --set gateway.url=https://akeyless-gateway.akeyless.svc.cluster.local:8000/api/v2 \
   --set broker.accessId=p-xxxxxxxxxxxx \
@@ -130,6 +131,13 @@ browser desktop with a TLS certificate needs, and so browser desktops open on th
 registers with the platform every 60 seconds, so the console lists it and the Portal offers it. That needs a
 gateway release carrying the registration route. Without the URL, the bastion is not registered and desktops use
 the US layout.
+
+`gateway.refusalReport: true` sends one red Failed row to the console's session list for a start refused for want
+of an approved access request (`AKL-IDN-002-17`) or a justification (`AKL-IDN-002-02`), with the reason under View
+Error, through the same URL. It is off by default because a platform that stores no end time on the first report
+of a row turns it into a terminated session once the bastion stops. Turn it on once that platform release is live.
+Rows are limited to one per user and item every 10 minutes, 6 a minute per user across items, and 1 a second
+for the whole pod.
 
 ## What the schema refuses
 
@@ -230,6 +238,31 @@ session is open, root on the target, and on any host further along the chain, ca
 it is off by default. Left unset, the variable is not rendered. `MODERN_PAM_SSH_ALLOW_AGENT_FORWARDING` is refused through `extraEnv`, so the value is the only way in.
 It applies to browser SSH too, so the value renders whenever the SSH gate or the web console is on.
 
+## SSH port forwarding
+
+`ssh.allowPortForwarding` turns on `ssh -L`, `ssh -D`, `ssh -W` and `ssh -J` through the SSH gate. Each forward is
+a channel on the session's own SSH connection to its target, so the target connects to the destination and the
+bastion never does: a forward reaches what the target reaches with the item's login. That is the target's network
+reach, not a fence: if the target can reach the bastion's cluster or a cloud metadata address, so can a forward, and
+the target's own network policy is what keeps them apart. The target's sshd must allow forwarding too
+(`AllowTcpForwarding`, `PermitOpen`). Remote forwards (`ssh -R`), Unix socket forwards, X11 and tunnels stay refused.
+
+A forward is served only when the item allows both Upload Files and Download Files, because a forward carries any
+bytes and would move files past either refusal. A certificate login whose issuer left out `permit-port-forwarding`
+is refused too. Every forward writes `forward.opened` and `forward.closed`, with the bytes each way, and every
+refusal writes `forward.refused` with its reason, a few a second per session and one record counting the rest
+when the session ends. The recording holds one line per forward, never what it carried.
+
+Left unset (null), the variable is not rendered and the gateway's `allow_port_forwarding` decides, off until the
+gateway is read and says on. Set, the value wins over the gateway either way, `true` included, so a deployment
+value of `true` keeps forwarding on even when an administrator turns it off on the gateway. The setting is read when
+a session starts, so turning it off ends no forward that is already open. `MODERN_PAM_SSH_ALLOW_PORT_FORWARDING` is
+refused through `extraEnv`, so the value is the only way in. Browser SSH has no forwards, so the value renders only
+with the SSH gate on.
+
+Turning it off governs only the bastion's own forward path: a user with a shell on the target can still run a
+tunnel of their own there, as the shell's recording shows.
+
 ## SSH extra arguments and keepalive
 
 `ssh.extraArgs` is the previous bastion's `SSH_EXTRA_ARGS`: SSH options for every session whose launch passes none,
@@ -241,8 +274,14 @@ default, not a floor: any arguments a user passes replace all of it, so it canno
 here still needs `ssh.allowAgentForwarding`. Arguments ssh would reject stop the pod from starting. Empty renders
 nothing, and `MODERN_PAM_SSH_EXTRA_ARGS` is refused through `extraEnv`.
 
-The target connection's keepalive defaults to the previous bastion's, every 120 seconds and closed after 2 misses.
-Set `MODERN_PAM_SSH_SERVER_ALIVE_INTERVAL` and `MODERN_PAM_SSH_SERVER_ALIVE_COUNT_MAX` through `extraEnv` to change it.
+Both legs keep the previous bastion's keepalive: a probe every 120 seconds and a count of 2. A peer that stops
+answering gets its probe and then 2 more intervals, so its connection closes about interval times (count + 1) after
+its last answer, 360 seconds at the defaults. `ssh.keepalive.clientAliveInterval` and `ssh.keepalive.clientAliveCountMax` set the leg to the user's SSH
+client, and render only while the SSH gate is served. `ssh.keepalive.serverAliveInterval` and
+`ssh.keepalive.serverAliveCountMax` set the leg to the target, and render while the SSH gate or browser SSH is on. An
+interval is a duration such as `"120s"` or `"1m30s"`, where the previous bastion took whole seconds, and the process
+refuses to start on one above zero and under 1 second. A zero interval sends no probes, and a zero count never closes the connection. Left null, a value renders nothing and the default applies.
+The four variables behind them are refused through `extraEnv`.
 
 ## Ports and who reaches them
 
@@ -267,7 +306,8 @@ guacd speaks an unauthenticated protocol, so its confinement is two controls. Th
 (on by default) admits only the three published ports, which holds where the CNI enforces policy.
 
 The bind is passed as `args`, not `command`: the image's entrypoint runs `guacd -f -b 0.0.0.0 -L <level> "$@"`,
-so the appended `-b 127.0.0.1` is the one that takes effect and the entrypoint's log-level handling stays.
+so the appended `-b 127.0.0.1 -l <guacd.port>` are the ones that take effect and the entrypoint's log-level handling
+stays. The listener follows `guacd.port`, which is also the port in `MODERN_PAM_GUACD_ADDR`.
 
 **Secrets as files.** Every secret setting `NAME` also accepts `NAME_FILE`, and setting both is refused. Give the
 trust bundle as `MODERN_PAM_CA_BUNDLE_FILE` here, because the unified chart's plaintext-secret guard does not match that name.
@@ -595,18 +635,18 @@ at render time, not by an `akeyless connect` that completed.
 
 ## Outbound proxies
 
-The one proxy value is `recording.s3.proxy`, for the recording upload. A proxy variable set through `extraEnv`
-does not act as it does on the gateway. Modern PAM decides per destination:
+The proxy values are `recording.s3.proxy` for an S3 recording upload and `recording.azure.proxy` for an Azure Blob
+upload and its token requests. A proxy variable set through `extraEnv` does not act as it does on the gateway. Modern PAM decides per destination:
 
 | Traffic | An ambient `HTTPS_PROXY` |
 |---|---|
 | Calls to the gateway, which carry the broker credential | Ignored, and boot says so |
-| Session recording uploads to S3 | Ignored, and boot says so. `recording.s3.proxy` is used instead |
+| Session recording uploads to S3 or Azure Blob | Ignored, and boot says so. `recording.s3.proxy` or `recording.azure.proxy` is used instead |
 | The Kubernetes engine's API server hop | Ignored |
 | The AWS console engine | Followed |
 
-So the gateway has to be reachable without a proxy, and the recording bucket directly or through
-`recording.s3.proxy`. The reasoning is in ADR-0010 and ADR-0017. How this differs from the current bastion is in
+So the gateway has to be reachable without a proxy, and the recording destination directly or through
+`recording.s3.proxy` or `recording.azure.proxy`. The reasoning is in ADR-0010 and ADR-0017. How this differs from the current bastion is in
 [the migration guide](https://github.com/akeylesslabs/modern-pam/blob/main/docs/migration/v1-to-v2.md#outbound-http-proxy).
 
 ## Verifying the image
@@ -642,8 +682,12 @@ the first command before it reports success. Install pinned to the verified dige
 ```bash
 helm upgrade --install pam ./deploy/helm/akeyless-modern-pam \
   --set image.digest=sha256:<digest> \
-  --set gateway.url=... --set broker.accessId=... --set broker.existingSecret=...
+  --set gateway.url=... --set broker.accessId=... --set broker.existingSecret=... \
+  --set broker.allowInProcessNonProduction=true
 ```
+
+The last flag makes this example an evaluation install only. It runs the broker in the bastion process, which a
+production install does not do.
 
 `image.digest` takes precedence over `image.tag`, and the deployment then references `repository@digest`.
 A released chart already carries the digest its release signed, so it installs that image even if the tag is
@@ -699,6 +743,22 @@ preflight is **fatal**, so the process exits and the pod crash-loops rather than
 container's last log lines: the boot failure names the reason and preflight prints a coded result per check.
 `modern-pam preflight` reruns the V2 checks with remediation, but a crash-looping pod cannot be exec'd into, so the
 logs are usually the only route. `modern-pam doctor` is a different tool: it checks a V1 bastion deployment before a move to V2.
+
+A pod that stays up can still have stopped following the gateway certificate store. `GET /healthz` on the control
+port, the liveness probe, answers 200 in every state, so a gateway outage never restarts the pod. Its body gives `gateway_trust.state` beside `"status": "ok"`: `current` when the store's change counter or a read confirmed the
+trust within the last 2 minutes, `stale` when reads now fail or nothing confirmed it for longer, as when reads keep
+answering a different set so a removal never gets its confirming read, `held` when a removal from the store is held
+because it would cut a gateway origin off, `never_read` when the store is followed but no read has succeeded since
+start, and `off` when the store is not followed. A held removal reads `stale` instead while reads fail or nothing
+confirms the trust for over 2 minutes, so alert on `stale` as well as `held`. A `stale` or `held` bastion keeps
+serving on the last trust it applied, and the body gives `confirmed_at`, `age_seconds`, `failing_since` and `last_error` as a code and a
+kind (`forbidden`, `timeout`, `unreadable` or `refused`), never the error text. A failing read logs the coded
+Error `AKL-CNFG-004-20` about every 30 minutes while it lasts, including while the gateway's change counters
+cannot be read. A refused grant is probed every 10 minutes, so the gap can reach 40 minutes then.
+Alert on `gateway_trust.state` from `/healthz` rather than on log level alone: the state turns `stale` within
+2 minutes, while the logs give one uncoded warning when reads start failing and the first coded Error only
+about 30 minutes later. Those log lines carry the gateway's own error text, which can name the deployment's
+account and access ids, the same text the bastion already logs when the change counters cannot be read.
 
 The pod names the bastion container `akeyless-modern-pam` as its default, so `kubectl logs` and `kubectl exec`
 reach it without `-c`. guacd's logs need `-c guacd`.

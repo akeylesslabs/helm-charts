@@ -170,6 +170,21 @@ spec:
               value: {{ .Values.ssh.caPublicKey | quote }}
             - name: MODERN_PAM_SSH_HOST_KEY_FILE
               value: "{{ include "sra.configDir" $ }}/hostkey"
+            {{- with .Values.ssh.keepalive }}
+            {{- if not (kindIs "invalid" .clientAliveInterval) }}
+            - name: MODERN_PAM_SSH_CLIENT_ALIVE_INTERVAL
+              value: {{ .clientAliveInterval | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .clientAliveCountMax) }}
+            - name: MODERN_PAM_SSH_CLIENT_ALIVE_COUNT_MAX
+              value: {{ int64 .clientAliveCountMax | quote }}
+            {{- end }}
+            {{- end }}
+            {{- /* Only the CLI gate serves port forwards, browser SSH has none. */}}
+            {{- if not (kindIs "invalid" .Values.ssh.allowPortForwarding) }}
+            - name: MODERN_PAM_SSH_ALLOW_PORT_FORWARDING
+              value: {{ .Values.ssh.allowPortForwarding | quote }}
+            {{- end }}
             {{- end }}
             {{- if or (include "sra.sshServed" $) .Values.web.enabled }}
             {{- /* Both SSH engines read these: the CLI gate and browser SSH. */}}
@@ -180,6 +195,16 @@ spec:
             {{- if .Values.ssh.extraArgs }}
             - name: MODERN_PAM_SSH_EXTRA_ARGS
               value: {{ .Values.ssh.extraArgs | quote }}
+            {{- end }}
+            {{- with .Values.ssh.keepalive }}
+            {{- if not (kindIs "invalid" .serverAliveInterval) }}
+            - name: MODERN_PAM_SSH_SERVER_ALIVE_INTERVAL
+              value: {{ .serverAliveInterval | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .serverAliveCountMax) }}
+            - name: MODERN_PAM_SSH_SERVER_ALIVE_COUNT_MAX
+              value: {{ int64 .serverAliveCountMax | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- if .Values.web.enabled }}
@@ -193,6 +218,10 @@ spec:
             # certificate store and keyboard layout only with guacd.
             - name: MODERN_PAM_GATEWAY_CONFIG_URL
               {{- include "sra.gatewayAddressEnv" (dict "root" $ "value" .Values.gateway.configUrl "key" (include "sra.gatewayAddressConfigUrlKey" $)) | nindent 14 }}
+            {{- end }}
+            {{- if .Values.gateway.refusalReport }}
+            - name: MODERN_PAM_REFUSAL_REPORT
+              value: "true"
             {{- end }}
             {{- if .Values.guacd.enabled }}
             # Same pod and the engine binds loopback, so this address is the only
@@ -373,12 +402,15 @@ spec:
             runAsUser: {{ .Values.guacd.runAsUser }}
           # The image's entrypoint runs `guacd -f -b 0.0.0.0 -L <level> "$@"`, so
           # these are appended and the later -b is the one that takes effect.
+          # -l puts the listener on guacd.port, the port MODERN_PAM_GUACD_ADDR dials.
           # Observed on the pinned digest: without them the daemon logs
           # "Listening on host 0.0.0.0" and holds 00000000:12D6, with them
           # "Listening on host 127.0.0.1" and 0100007F:12D6.
           args:
             - "-b"
             - "127.0.0.1"
+            - "-l"
+            - {{ .Values.guacd.port | quote }}
           {{- if include "sra.guacdTrust" . }}
           # FreeRDP reads this in place of OpenSSL's default bundle file only, so
           # the system roots in the hashed certificate directory stay trusted.

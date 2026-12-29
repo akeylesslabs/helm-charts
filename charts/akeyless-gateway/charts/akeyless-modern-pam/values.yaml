@@ -35,7 +35,7 @@ image:
   # precedence over tag, and the rendered reference switches from
   # repository:tag to repository@digest. A released chart carries the digest
   # its release signed here, so a tag set on it needs this emptied as well.
-  digest: ""
+  digest: "sha256:03117f729a4ee6518ad04cc71e3e1af9c239f77217fb22f5c805c88bf06c66e2"
   pullPolicy: IfNotPresent
 
 # Off by default. When on it allows one voluntary disruption, so a node drain can evict the single pod.
@@ -49,7 +49,9 @@ imagePullSecrets: []
 
 # Replaces the chart name in rendered object names.
 nameOverride: ""
-# Replaces the whole rendered name, release name included. Limited to 63 characters minus the SSH Service suffix.
+# Replaces the whole rendered name, release name included. Truncated to 63 characters.
+# When ssh.enabled and ssh.caPublicKey are both set, the rendered name must not
+# exceed 59 characters, leaving room for the "-ssh" Service suffix.
 fullnameOverride: ""
 
 # The ServiceAccount the pod runs as. It is created unless create is false.
@@ -94,6 +96,12 @@ gateway:
   # gateway's name, namespace, cluster domain, Service port or TLS setting, restart
   # this Deployment.
   fromGatewayChart: false
+  # Shows a start refused for want of an approved access request or a
+  # justification as a red Failed row in the console's session list, with the
+  # reason under View Error, through the same configUrl route. Turn it on only
+  # once the platform release that keeps such a row Failed is live, or each row
+  # turns into a terminated session a few minutes after the pod stops.
+  refusalReport: false
   # Additive private-CA trust for outbound TLS. The file form is the only one
   # offered: an inline PEM would travel through a values file and past the
   # unified chart's plaintext-secret check, which matches on names containing
@@ -160,6 +168,7 @@ control:
 ssh:
   # Opt-in. The gate is served only with a CA public key, see caPublicKey below.
   enabled: false
+  # The port the gate listens on inside the pod.
   port: 2222
   # The only port that has to answer clients outside the cluster, and the only
   # one that terminates a connection from an untrusted client, so reaching it is
@@ -199,6 +208,13 @@ ssh:
   # any host in the chain can sign with that key. Left unset (null), the variable
   # is not rendered and forwarding stays off. It applies to browser SSH too.
   allowAgentForwarding: null
+  # Serves ssh -L, -D, -W and -J on an akeyless connect session whose item allows
+  # both Upload Files and Download Files. Each forward is a channel on the
+  # session's own connection to its target, so it reaches what the target reaches,
+  # whatever networks the target shares. Set, it wins over the gateway's
+  # allow_port_forwarding either way. Left unset (null), the variable is not
+  # rendered, the gateway's switch decides, and forwarding is off until it says on.
+  allowPortForwarding: null
   # Extra SSH arguments for every SSH session whose launch passes none, the
   # previous bastion's SSH_EXTRA_ARGS: akeyless connect sessions that pass no
   # --ssh-extra-args, and browser SSH sessions. Any arguments a launch passes,
@@ -206,6 +222,20 @@ ssh:
   # once in a startup warning, an -A in them still needs allowAgentForwarding,
   # and arguments ssh would reject stop the pod from starting. Empty renders nothing.
   extraArgs: ""
+  # Keepalive probes, the previous bastion's ClientAlive and ServerAlive settings.
+  # The client pair is the gate toward the user's SSH client, the server pair the
+  # bastion toward the target, browser SSH included. A peer that stops answering
+  # ends its session about interval times (count + 1) after its last answer, 360s
+  # at the defaults. Lower them when a load balancer, firewall or NAT reaps idle
+  # connections sooner. Intervals are Go durations, such as 120s or 1m30s, of at
+  # least 1s, and 0s sends no probes. A count of 0 never ends a session.
+  # Left unset (null), nothing renders and the process defaults, 120s and 2, apply.
+  keepalive:
+    clientAliveInterval: null
+    clientAliveCountMax: null
+    serverAliveInterval: null
+    serverAliveCountMax: null
+  # The gate's own SSH host key, the identity clients record on first connect.
   hostKey:
     # Empty means the chart generates one at install time and keeps it. Set this
     # to adopt a key you already manage.
@@ -334,6 +364,7 @@ recording:
   # Where recordings go: aws-s3 (the s3 block) or azure-blob (the azure block). One
   # destination at a time.
   destination: aws-s3
+  # The S3 bucket recordings are written to, read when destination is aws-s3.
   s3:
     bucket: ""
     region: ""
@@ -358,6 +389,7 @@ recording:
       existingSecret: ""
       usernameKey: username
       passwordKey: password
+  # The Azure Blob container recordings are written to, read when destination is azure-blob.
   azure:
     # The storage account and the private container recordings are written to.
     account: ""

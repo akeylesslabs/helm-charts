@@ -14,6 +14,10 @@ there. It changes .Values in place, and running it twice changes nothing more.
 {{- $ssh := .Values.sshConfig | default dict -}}
 {{- $svc := $ssh.service | default dict -}}
 {{- if and $ssh.CAPublicKey (not .Values.ssh.caPublicKey) -}}
+{{- /* Copied after the schema has run, so the key line it would check is checked here. */ -}}
+{{- if not (regexMatch "^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) " (toString $ssh.CAPublicKey)) -}}
+{{- fail "sshConfig.CAPublicKey must be a public key line that starts with its key type, such as ssh-rsa. It maps to ssh.caPublicKey." -}}
+{{- end -}}
 {{- $_ := set .Values.ssh "caPublicKey" $ssh.CAPublicKey -}}
 {{- $_ := set .Values.ssh "enabled" true -}}
 {{- end -}}

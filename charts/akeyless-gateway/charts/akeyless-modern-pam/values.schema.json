@@ -114,6 +114,10 @@
           "type": "boolean",
           "description": "Set by the akeyless-gateway chart when it bundles this one. It publishes the gateway addresses it derives from its own Service in a ConfigMap, and an empty url or configUrl is read from there. Leave it false for a standalone install."
         },
+        "refusalReport": {
+          "type": "boolean",
+          "description": "Shows a start refused for want of an approved access request or a justification as a failed row in the console's session list. Needs configUrl and the platform release that keeps such a row failed."
+        },
         "caBundle": {
           "type": "object",
           "additionalProperties": false,
@@ -244,6 +248,29 @@
           "type": ["boolean", "null"],
           "description": "Serves a session that asks an agent holding the brokered key, as the previous bastion did. Null renders nothing and leaves forwarding off."
         },
+        "keepalive": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Keepalive probes toward the client and the target, as ClientAlive and ServerAlive did on the previous bastion. Null renders nothing and the process defaults, 120s and 2, apply.",
+          "properties": {
+            "clientAliveInterval": {
+              "$ref": "#/definitions/keepaliveInterval"
+            },
+            "clientAliveCountMax": {
+              "$ref": "#/definitions/keepaliveCountMax"
+            },
+            "serverAliveInterval": {
+              "$ref": "#/definitions/keepaliveInterval"
+            },
+            "serverAliveCountMax": {
+              "$ref": "#/definitions/keepaliveCountMax"
+            }
+          }
+        },
+        "allowPortForwarding": {
+          "type": ["boolean", "null"],
+          "description": "Serves SSH port forwards through the session's target on items that allow both file directions, winning over the gateway's switch. Null renders nothing and leaves the gateway's switch to decide, off until it says on."
+        },
         "hostKey": {
           "type": "object",
           "additionalProperties": false,
@@ -265,8 +292,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "description": "A known_hosts line: host pattern, key type, then the base64 key.",
-                "pattern": "^[^ ]+ +(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) +[A-Za-z0-9+/=]+"
+                "description": "A known_hosts line: an optional @cert-authority or @revoked marker, host pattern, key type, then the base64 key.",
+                "pattern": "^(@(cert-authority|revoked) +)?[^ ]+ +(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) +[A-Za-z0-9+/=]+"
               }
             },
             "existingSecret": {
@@ -1159,6 +1186,16 @@
           }
         }
       }
+    },
+    "keepaliveInterval": {
+      "type": ["string", "null"],
+      "description": "A Go duration between keepalive probes, such as 120s, 1m30s or 1.5s. 0s sends none. The binary refuses one above 0s and below 1s at boot.",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$"
+    },
+    "keepaliveCountMax": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Intervals in a row that pass with the probe unanswered before the session ends, so a silent peer goes after interval times (count + 1). 0 never ends it."
     },
     "duration": {
       "type": "string",

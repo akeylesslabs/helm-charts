@@ -41,9 +41,9 @@ helm install gateway akeyless/akeyless-gateway
 
 Nothing changes unless you set `modernPam.enabled: true`, which defaults to `false`. See [Modern PAM](#modern-pam).
 
-The bundled Modern PAM chart is a pre-release build, version `0.12.0-dev-d13756c`, packaged from Modern PAM main
-at d13756c, which holds the derived gateway address, so that this chart can prove it. It is not a Modern PAM release, and the
-released 0.12.x replaces it before this chart is released.
+The bundled Modern PAM chart is the released Modern PAM 0.12.0 chart, unpacked unchanged from
+`ghcr.io/akeylesslabs/modern-pam/charts/akeyless-modern-pam:0.12.0` (manifest `sha256:37937677d8aa6433aa7f5755e2099b0bddbf4acb162b0a3e5205b9af7b9cedef`).
+It installs the Modern PAM 0.12.0 image.
 
 ### 3.14.0: Claude Workload Identity Federation
 
