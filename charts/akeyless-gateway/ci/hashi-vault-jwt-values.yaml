@@ -1,0 +1,22 @@
+# ct install fixture: exercises gateway.hashiVaultJWT end-to-end.
+# The kubelet must mint the projected token for the pod to start.
+globalConfig:
+  gatewayAuth:
+    gatewayAccessType: access_key
+    gatewayCredentialsExistingSecret: akeyless-auth
+  clusterCache:
+    resources:
+      requests:
+        # ct install keeps every release running, and their CPU requests already fill the CI node.
+        cpu: "0"
+
+gateway:
+  service:
+    type: ClusterIP
+  hashiVaultJWT:
+    enabled: true
+
+sra:
+  sshConfig:
+    service:
+      type: ClusterIP

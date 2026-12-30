@@ -37,6 +37,10 @@ helm install gateway akeyless/akeyless-gateway
 
 ## Upgrade Notes
 
+### 3.20.0: JWT login for HashiCorp Vault targets
+
+One new value, `gateway.hashiVaultJWT.enabled`, off by default, so the upgrade changes nothing unless you enable it. See [HashiCorp Vault JWT Login](#hashicorp-vault-jwt-login).
+
 ### 3.14.0: Claude Workload Identity Federation
 
 Two new values, both off by default, so the upgrade changes nothing unless you enable one. See [Claude Workload Identity Federation](#claude-workload-identity-federation).
@@ -147,6 +151,29 @@ Requires Gateway 5.7.0 or later (Claude target with Gateway Cloud Identity). Sca
 If you already mount a token at `/var/run/secrets/anthropic.com` through `gateway.deployment.extraVolumes` and `extraVolumeMounts`, remove that volume and mount before you enable the value. The chart fails the render otherwise, because the API server rejects two mounts at one path.
 
 Keep `expirationSeconds` at 600. Anthropic accepts each token (`jti`) once, and Kubernetes rotates the token after 80% of its lifetime, so a longer lifetime makes refreshes fail until the token rotates. One Gateway token serves one set of Claude federation IDs. After the Gateway process restarts inside the same pod (for example an auto-update), the token in the file was already exchanged, so Anthropic refuses it (`jti_reused`) until the kubelet rotates the file, about 8 minutes with 600 s. A new pod gets a new token and is not affected.
+
+## HashiCorp Vault JWT Login
+
+A HashiCorp Vault target with JWT login stores no Vault token. The Gateway reads a JWT from `/var/run/secrets/vault/token` and logs in to Vault with it. Enable the value to mount this file:
+
+```yaml
+globalConfig:
+  serviceAccount:
+    create: true   # service account <release>-akeyless-gateway
+gateway:
+  hashiVaultJWT:
+    enabled: true
+```
+
+The file holds a token of the Gateway's service account, with the audience `vault`, valid for 10 minutes. Kubernetes replaces it before it expires.
+
+Run the Gateway as a dedicated service account (`globalConfig.serviceAccount.create: true` or `globalConfig.serviceAccount.serviceAccountName`). On `default`, every pod in the namespace that runs as `default` can get the same token and log in to Vault with the same role.
+
+In Vault, set up a JWT auth method that trusts the cluster's service account issuer (`kubectl get --raw /.well-known/openid-configuration` prints it), and a role with `role_type="jwt"`, `user_claim="sub"`, `bound_audiences="vault"` and `bound_subject="system:serviceaccount:<namespace>:<service account>"`.
+
+Requires a Gateway release that lists the JWT login of HashiCorp Vault targets in its release notes. On an older Gateway the value only adds an unused file.
+
+If you already mount a volume at `/var/run/secrets/vault` through `gateway.deployment.extraVolumes` and `extraVolumeMounts`, remove it before you enable the value. The chart fails the render otherwise.
 
 ## Custom CA
 

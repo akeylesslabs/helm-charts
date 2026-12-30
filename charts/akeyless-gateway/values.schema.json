@@ -64,6 +64,16 @@
               }
             }
           },
+          "hashiVaultJWT": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Mount a service account token for the JWT login of HashiCorp Vault targets."
+              }
+            }
+          },
           "customCA": {
             "type": "object",
             "properties": {
