@@ -607,11 +607,6 @@ gateway:
     tokenRequest:
       enabled: false
 
-  ## HashiCorp Vault target with JWT login: mounts a service account token with the audience "vault",
-  ## valid for 10 minutes, at /var/run/secrets/vault/token. See README.
-  hashiVaultJWT:
-    enabled: false
-
   secretsStore:
     # Enable Secret Store CSI integration
     enabled: false

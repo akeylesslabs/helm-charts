@@ -22,7 +22,6 @@ tests:
 
   - it: renders when the value is missing, as in an upgrade with --reuse-values
     set:
-      gateway.hashiVaultJWT: null
       gateway.anthropicWorkloadIdentity.enabled: true
     asserts:
       - notContains:
